@@ -65,8 +65,23 @@ def _qr(c: canvas.Canvas, url: str, x: float, y: float, size: float) -> None:
     renderPDF.draw(d, c, x, y)
 
 
-def codes_pdf(election_name: str, items: list[tuple[str, str]], base_url: str) -> bytes:
-    """items = [(Abteilung, Code)]. 3 x 8 Zettel pro A4-Seite zum Ausschneiden."""
+def qr_svg(url: str, size_px: int = 400) -> bytes:
+    """QR-Code als SVG (für die Beamer-Anzeige; rein aus `reportlab` ohne weitere Abhängigkeit, anders als PNG)."""
+    from reportlab.graphics import renderSVG
+
+    widget = qr.QrCodeWidget(url, barLevel="M")
+    x0, y0, x1, y1 = widget.getBounds()
+    d = Drawing(size_px, size_px, transform=[size_px / (x1 - x0), 0, 0, size_px / (y1 - y0), 0, 0])
+    d.add(widget)
+    return renderSVG.drawToString(d).encode("utf-8")
+
+
+def codes_pdf(election_name: str, items: list[tuple[str, str]], base_url: str, path_prefix: str = "/c") -> bytes:
+    """items = [(Abteilung, Code)]. 3 x 8 Zettel pro A4-Seite zum Ausschneiden.
+
+    `path_prefix`: QR-Ziel ist `{base_url}{path_prefix}/{code}` - Standard `/c` (Schüler-Codes),
+    `/t` für SGA-Tokens (Kuvert-Modus), damit sich die beiden Arten von Zetteln nicht überschneiden.
+    """
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=A4)
     c.setTitle(f"Wahlcodes – {election_name}")
@@ -104,7 +119,7 @@ def codes_pdf(election_name: str, items: list[tuple[str, str]], base_url: str) -
         c.setFont("Helvetica", 6.5)
         c.drawString(x + pad, y + pad + 9, "Einmal gültig – nicht weitergeben")
         c.drawString(x + pad, y + pad + 1, _fit(base_url, "Helvetica", 6.5, w - 2 * pad))
-        _qr(c, f"{base_url}/c/{code}", x + w - qr_size - pad, y + (h - qr_size) / 2 + 3, qr_size)
+        _qr(c, f"{base_url}{path_prefix}/{code}", x + w - qr_size - pad, y + (h - qr_size) / 2 + 3, qr_size)
 
     c.showPage()
     c.save()
@@ -396,4 +411,57 @@ def official_protocol_pdf(election, results: list[dict], school_name: str, proto
         if i < len(results) - 1:
             story.append(PageBreak())
     doc.build(story, onFirstPage=draw_footer, onLaterPages=draw_footer)
+    return buf.getvalue()
+
+
+_PRIVACY_PARAGRAPHS = [
+    ("Technische Anonymität der Stimmabgabe",
+     "Diese Erklärung beschreibt, wie die Software „Schulwahl“ technisch sicherstellt, dass keine abgegebene "
+     "Stimme einer wählenden Person zugeordnet werden kann - auch nicht durch die Wahlleitung, die Schulleitung "
+     "oder eine Person mit Datenbankzugriff."),
+    ("Kein Verweis zwischen Stimme und Code/Token",
+     "Die Tabelle der Stimmen enthält keinen Verweis auf den verwendeten Wahlcode bzw. Token, keinen Zeitstempel "
+     "und keine fortlaufende Reihenfolge. Ein Code/Token speichert ausschließlich, DASS er verwendet wurde - "
+     "nicht, was damit gewählt wurde. Eine Rückverfolgung „dieser Code hat so gewählt“ ist in den gespeicherten "
+     "Daten schlicht nicht vorhanden."),
+    ("Die Urne: getrennte Schritte für Verbrauch und Speicherung",
+     "Beim Abstimmen wird der Code/Token in einem Schritt als verbraucht markiert; die Stimme selbst landet "
+     "zunächst in einer separaten Zwischenablage („Urne“). Erst nach Ende der Wahl werden alle Stimmen der Urne "
+     "in einer einzigen Transaktion, in zufälliger Reihenfolge, in die endgültige Ergebnistabelle übernommen. "
+     "Dadurch lässt sich selbst über technische Spuren der Datenbank (z. B. die interne Transaktionsnummer "
+     "eines einzelnen Schreibvorgangs) keine Verbindung zwischen einem Code/Token und einer Stimme herstellen."),
+    ("Zufällige Reihenfolge auf dem Stimmzettel",
+     "Die Reihenfolge der Kandidat/innen wird für jeden Stimmzettel neu zufällig gemischt, damit auch die "
+     "Position auf dem Zettel keinen Rückschluss auf eine bestimmte Person zulässt."),
+    ("Keine Protokollierung von Wahlinhalten",
+     "Das Verwaltungsprotokoll der Software zeichnet ausschließlich organisatorische Aktionen auf (z. B. "
+     "„Codes erzeugt“, „Wahl beendet“) - niemals, wer was gewählt hat. Auf den Wahlseiten selbst werden keine "
+     "Cookies gesetzt und kein Zugriffs-Log geführt."),
+]
+
+
+def privacy_statement_pdf(school_name: str = "") -> bytes:
+    """Allgemeine, wahlunabhängige Erklärung zur technischen Anonymität - zum Ausdrucken/Unterschreiben/Ablegen.
+
+    Gedacht für Rückfragen der Schulleitung, ob die Wahl wirklich anonym bzw. datenschutzkonform ist.
+    """
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=20 * mm, rightMargin=20 * mm,
+                            topMargin=18 * mm, bottomMargin=18 * mm,
+                            title="Erklärung zur technischen Anonymität der Schulwahl")
+    styles = getSampleStyleSheet()
+    story = []
+    if school_name:
+        story.append(Paragraph(escape(school_name), styles["Heading3"]))
+    story.append(Paragraph("Erklärung zur technischen Anonymität der Stimmabgabe", styles["Title"]))
+    story.append(Paragraph(f"Erstellt am {fmt_local(utcnow())} Uhr", styles["Normal"]))
+    story.append(Spacer(1, 6 * mm))
+    for heading, text in _PRIVACY_PARAGRAPHS:
+        story.append(Paragraph(escape(heading), styles["Heading2"]))
+        story.append(Paragraph(escape(text), styles["Normal"]))
+        story.append(Spacer(1, 4 * mm))
+    story += [Spacer(1, 12 * mm),
+              Table([["_______________________________", "_______________________________"],
+                     ["Wahlleitung", "Schulleitung"]], hAlign="LEFT")]
+    doc.build(story)
     return buf.getvalue()

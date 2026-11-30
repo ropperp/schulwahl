@@ -1,14 +1,23 @@
 {% extends "admin_base.html" %}
 {% block title %}Wahlen{% endblock %}
 {% block content %}
-<div class="row between pagehead"><h1>Wahlen</h1><a class="btn primary" href="/admin/elections/new">+ Neue Wahl</a></div>
+<div class="row between pagehead"><h1>Wahlen</h1>
+  <div class="row gap wrap">
+    <a class="btn primary" href="/admin/elections/new">+ Neue Wahl</a>
+    <a class="btn" href="/admin/elections/new-sga">+ Neue SGA-Wahl</a>
+    {% if user.role == 'admin' %}
+    <a class="btn" href="/admin/elections/export">⬇ Export</a>
+    <a class="btn" href="/admin/elections/import">⬆ Import</a>
+    {% endif %}
+  </div>
+</div>
 {% if not elections %}<section class="card"><p>Noch keine Wahl angelegt.</p></section>{% endif %}
 {% for e in elections %}
 {% set s = status_of(e) %}
 <section class="card">
   <div class="row between">
     <div>
-      <h2><a href="/admin/elections/{{ e.id }}">{{ e.name }}</a>{% if e.source == 'manual' %} <span class="tag">nachgetragen</span>{% endif %}</h2>
+      <h2><a href="/admin/elections/{{ e.id }}">{{ e.name }}</a>{% if e.source == 'manual' %} <span class="tag">nachgetragen</span>{% endif %}{% if e.kind == 'sga' %} <span class="tag">SGA</span>{% endif %}</h2>
       <p class="muted">{{ e.start_at|local }} bis {{ e.end_at|local }} Uhr</p>
     </div>
     <span class="badge {{ s }}">{{ STATUS_LABEL[s] }}</span>

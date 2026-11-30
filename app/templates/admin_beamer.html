@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Beamer · {{ e.name }}{% endblock %}
+{% block head %}<meta http-equiv="refresh" content="2">{% endblock %}
+{% block content %}
+<section class="card center">
+  <h1>{{ e.name }}</h1>
+  {% if status != 'ended' %}
+    <p class="muted small">Einstieg für alle (einmal scannen oder Adresse aufrufen) - gilt auch für Lehrkräfte,
+      die erst später dazukommen, solange die Wahl nicht beendet ist:</p>
+    <img class="beamer-qr beamer-qr-small" src="/admin/elections/{{ e.id }}/sga-entry-qr.svg" alt="Fester Einstiegs-QR">
+
+    {% if list_mode %}
+      <h2>Restliche Zugänge zum Eintippen</h2>
+      {% if rest %}
+      <ul class="codegrid">{% for t in rest %}<li><code>{{ t.token[:3] }} {{ t.token[3:] }}</code></li>{% endfor %}</ul>
+      {% else %}<p>Alle bisher erzeugten Zugänge wurden bereits ausgegeben.</p>{% endif %}
+      <p><a class="btn" href="/admin/elections/{{ e.id }}/beamer">↩ Einzeln anzeigen (QR)</a></p>
+    {% else %}
+      {% if next_token %}
+      <img class="beamer-qr" src="/admin/elections/{{ e.id }}/beamer-qr.svg?v={{ next_token.id }}" alt="QR-Code zum Scannen">
+      <p class="muted">Code: <strong>{{ next_token.token[:3] }} {{ next_token.token[3:] }}</strong></p>
+      {% else %}
+      <p>Alle bisher erzeugten Zugänge wurden bereits ausgegeben.
+        {% if status == 'running' %}Bei Bedarf unter „Zugänge“ weitere erzeugen.{% endif %}</p>
+      {% endif %}
+      <p><a class="btn" href="/admin/elections/{{ e.id }}/beamer?list_mode=1">Restliche Codes zum Eintippen anzeigen</a></p>
+    {% endif %}
+  {% endif %}
+
+  {% if status == 'planned' %}
+    <p class="beamer-count">{{ part.scanned }} / {{ part.total }}</p>
+    <div class="row gap wrap">
+      {% if part.total > 0 and part.scanned >= part.total %}
+      <form method="post" action="/admin/elections/{{ e.id }}/start-now" class="inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
+        <button class="btn primary big">▶ Wahl starten</button>
+      </form>
+      {% endif %}
+      <form method="post" action="/admin/elections/{{ e.id }}/start-now" class="inline"
+            data-confirm="Nicht alle Zugänge wurden gescannt ({{ part.scanned }} / {{ part.total }}). Trotzdem jetzt starten?">
+        <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
+        <button class="btn big">Trotzdem starten</button>
+      </form>
+    </div>
+  {% elif status == 'running' %}
+    <p class="beamer-count">{{ part.used }} / {{ part.total }} abgestimmt</p>
+    <p class="muted small">Die Wahl bleibt offen, bis du sie unten ausdrücklich beendest - auch wenn gerade alle
+      Zugänge verbraucht sind. Kommt später noch jemand dazu: oben weitere Zugänge erzeugen, sie können direkt
+      mitstimmen.</p>
+    <form method="post" action="/admin/elections/{{ e.id }}/close" class="inline"
+          data-confirm="Wahl jetzt beenden? Danach kann niemand mehr abstimmen.">
+      <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
+      <button class="btn danger">⏹ Wahl jetzt beenden</button>
+    </form>
+  {% else %}
+    <p>Die Wahl ist beendet.</p>
+    <p><a class="btn" href="/admin/elections/{{ e.id }}/dashboard">Zum Dashboard</a></p>
+  {% endif %}
+</section>
+{% endblock %}

@@ -11,6 +11,8 @@ Backoffice (alles unter /admin, nur mit Anmeldung; Rollen siehe security.py):
     elections.py   Wahlen anlegen/steuern, Dashboard, Stichwahlen, CSV/Protokoll
     candidates.py  Wahlgänge und Kandidat/innen, Export/Import
     codes.py       Wahlcodes erzeugen, auflisten, PDF
+    sga.py         SGA-Punktewahl: öffentliche Stimmabgabe per Token (Scan/Code-Eingabe) + Zugänge, Beamer,
+                   Wahl-Export/-Import und Datenschutz-Erklärung (Backoffice)
 
 common.py enthält Hilfen, die mehrere dieser Dateien brauchen.
 Neue Seite hinzufügen: siehe docs/ENTWICKLUNG.md.

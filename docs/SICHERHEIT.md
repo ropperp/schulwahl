@@ -23,6 +23,8 @@ Die Tests laufen bei jedem Commit automatisch (GitHub Actions, `.github/workflow
 | Beide Stimmen einer Person (Schulsprecher + Abteilung) landen **ungepaart** in der Tabelle | Auch die Kombination bleibt geheim |
 | Zufällige Kandidatenreihenfolge pro Stimmzettel (kryptografischer Zufall) | Kein Listenplatz-Vorteil |
 | Wahlseiten setzen **keine Cookies**, **kein Access-Log** | QR-Links mit Codes landen in keiner Protokolldatei und keinem Browser-Cookie |
+| SGA-Punktewahl: Token wird beim Scannen nur für die Beamer-Anzeige markiert (`used`); eine zweite, getrennte Sperre (`voted`) verhindert eine zweite Stimmabgabe, beides ohne Zeitstempel oder Verweis auf die Stimme | Gleiches Prinzip wie bei Codes: ein Token weiß nur, DASS er verwendet wurde |
+| Unter *Einstellungen* steht eine druckbare, wahlunabhängige Erklärung dieser Maßnahmen in einfachen Worten bereit (`/admin/settings/privacy.pdf`) | Für Rückfragen der Schulleitung/des Datenschutzes, ohne diesen Text selbst schreiben zu müssen |
 
 ## Zugriffsschutz und Konten
 

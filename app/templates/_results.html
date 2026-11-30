@@ -75,6 +75,27 @@
 {% endfor %}
 {% endmacro %}
 
+{% macro points_results_block(results) %}
+{% for r in results %}
+<section class="card">
+  <h2>{{ r.race.title }}</h2>
+  {% if not r.consistent %}<p class="alert error">Achtung: {{ r.ballots_cast }} Stimmzettel, aber {{ r.expected }} abgestimmte Zugänge.</p>{% endif %}
+  {% for p in r.placements %}
+  <div class="outcome">
+    <p>{{ '⚖ Gleichstand' if p.tie else '🏆' if p.rank == 1 else '' }} Platz {{ p.rank }}{{ '–' ~ (p.rank + p.candidates|length - 1) if p.tie }}
+      ({{ p.points }} Punkte): <strong>{{ p.candidates|map(attribute='name')|join(', ') }}</strong>
+      {% if p.tie %}<span class="muted small">- Gleichstand, Entscheidung noch offen</span>{% endif %}</p>
+  </div>
+  {% endfor %}
+  <table class="bars">
+    {% for row in r.rows %}
+    <tr><td class="name">{{ cand(row.candidate, True) }}</td><td></td><td class="num">{{ row.points }} Punkte</td></tr>
+    {% endfor %}
+  </table>
+</section>
+{% endfor %}
+{% endmacro %}
+
 {% macro participation_block(part) %}
 <section class="card">
   <h2>Wahlbeteiligung</h2>

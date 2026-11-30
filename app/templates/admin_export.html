@@ -1,0 +1,24 @@
+{% extends "admin_base.html" %}
+{% block title %}Wahlen exportieren{% endblock %}
+{% block mainclass %}narrow{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Abgeschlossene Wahlen exportieren</h1>
+  <p class="muted small">Sichert Wahl-Einstellungen, Kandidat/innen (mit Fotos) und die bereits anonymen Stimmen -
+    für einen Server-Umzug oder als Archiv. Enthält <strong>keine</strong> Codes/Tokens und keine Benutzerkonten.
+    Nur bereits beendete Wahlen können exportiert werden.</p>
+  {% if not elections %}<p class="muted">Noch keine beendete Wahl vorhanden.</p>{% endif %}
+  {% if elections %}
+  <form method="post" action="/admin/elections/export">
+    <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
+    <ul class="candlist">
+      {% for e in elections %}
+      <li><label class="check"><input type="checkbox" name="election_id" value="{{ e.id }}">
+        {{ e.name }} <span class="muted small">({{ e.start_at|local }} Uhr{% if e.kind == 'sga' %}, SGA{% endif %})</span></label></li>
+      {% endfor %}
+    </ul>
+    <button class="btn primary big" type="submit">Ausgewählte exportieren (ZIP)</button>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}

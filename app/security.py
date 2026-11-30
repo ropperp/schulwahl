@@ -70,6 +70,7 @@ class FailureLimiter:
 
 
 code_limiter = FailureLimiter(config.CODE_MAX_FAILS, config.CODE_WINDOW_SECONDS)
+token_limiter = FailureLimiter(config.CODE_MAX_FAILS, config.CODE_WINDOW_SECONDS)
 login_limiter = FailureLimiter(config.LOGIN_MAX_FAILS, config.LOGIN_WINDOW_SECONDS)
 user_limiter = FailureLimiter(config.LOGIN_USER_MAX_FAILS, config.LOGIN_USER_WINDOW_SECONDS)
 

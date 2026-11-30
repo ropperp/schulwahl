@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}SGA-Stimmzettel{% endblock %}
+{% block mainclass %}narrow{% endblock %}
+{% block head %}<script src="/static/points.js" defer></script>{% endblock %}
+{% block content %}
+<div class="hero"><h1>SGA-Punktewahl</h1><p>{{ election.name }}</p></div>
+<section class="card">
+  {% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
+  <p>Vergib an jede/n Kandidat/in eine Punktzahl: {{ options|join(', ') }}. Jede Punktzahl genau einmal.</p>
+  <form method="post" action="/sga/vote/review" id="sga-ballot">
+    <input type="hidden" name="token" value="{{ token }}">
+    {% for c in race.ballot_candidates %}
+    <div class="pointsrow">
+      {% if c.image_id %}<img class="avatar" src="/media/candidate/{{ c.id }}" alt="">{% else %}<span class="avatar ph">{{ c.name[:1] }}</span>{% endif %}
+      <span class="who"><strong>{{ c.name }}</strong>{% if c.info %}<br><span class="muted small">{{ c.info }}</span>{% endif %}</span>
+      <select name="points_{{ c.id }}" class="pointsselect" data-candidate="{{ c.id }}" required>
+        <option value="" {{ 'selected' if c.id not in prefill }}>- Punkte -</option>
+        {% for v in options|unique|sort(reverse=True) %}
+        <option value="{{ v }}" {{ 'selected' if prefill.get(c.id)|string == v|string }}>{{ v }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    {% endfor %}
+    <button class="btn primary big" type="submit">Weiter zur Zusammenfassung</button>
+  </form>
+</section>
+{% endblock %}

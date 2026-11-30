@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from app.db import SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import Base, Candidate, Code, Department, Election, Race  # noqa: E402
-from app.security import code_limiter, login_limiter, user_limiter  # noqa: E402
+from app.security import code_limiter, login_limiter, token_limiter, user_limiter  # noqa: E402
 from app.services import generate_codes  # noqa: E402
 from app.timeutil import utcnow  # noqa: E402
 
@@ -29,6 +29,7 @@ def clean_db():
     code_limiter.reset()
     login_limiter.reset()
     user_limiter.reset()
+    token_limiter.reset()
     from app import settings
     settings.invalidate()
     yield
@@ -65,6 +66,29 @@ def election(db):
     r_ma.candidates = [Candidate(name="Eva")]
     db.commit()
     return e
+
+
+@pytest.fixture
+def sga_election(db):
+    """Laufende SGA-Punktewahl mit 4 Kandidat/innen, Startpunktzahl 6."""
+    from app.models import Candidate, Election, Race
+    e = Election(name="SGA-Testwahl", start_at=utcnow() - timedelta(hours=1), end_at=utcnow() + timedelta(hours=1),
+                kind="sga", token_mode="envelope")
+    db.add(e)
+    db.flush()
+    race = Race(election_id=e.id, title="SGA-Lehrervertreter/in", voting_mode="points", points_start=6, position=0)
+    e.races.append(race)
+    db.flush()
+    race.candidates = [Candidate(name=n) for n in ["A", "B", "C", "D"]]
+    db.commit()
+    return e
+
+
+def make_tokens(db, election, n=3):
+    from app.services import generate_tokens
+    generate_tokens(db, election, n)
+    from app.models import Token
+    return [t.token for t in db.query(Token).filter(Token.election_id == election.id)]
 
 
 def make_codes(db, election, dept_index=0, n=3):

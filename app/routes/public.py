@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from .. import settings
 from ..models import Candidate, Election, Image
-from ..services import compute_results, election_status, participation
+from ..services import compute_results, election_status, participation, token_participation
 from ..web import render
 
 router = APIRouter()
@@ -21,7 +21,8 @@ def public_results(request: Request, election_id: int, db: Session = Depends(get
     e = db.get(Election, election_id)
     if e is None or not e.results_public or election_status(e) != "ended":
         raise HTTPException(404, "Kein veröffentlichtes Ergebnis")
-    return render(request, "public_results.html", e=e, results=compute_results(db, e), part=participation(db, e))
+    part = token_participation(db, e) if e.kind == "sga" else participation(db, e)
+    return render(request, "public_results.html", e=e, results=compute_results(db, e), part=part)
 
 
 _IMAGE_HEADERS = {"Cache-Control": "public, max-age=3600", "X-Content-Type-Options": "nosniff"}

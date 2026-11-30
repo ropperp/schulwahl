@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}SGA-Wahl{% endblock %}
+{% block mainclass %}narrow{% endblock %}
+{% block content %}
+<div class="hero"><h1>{{ election.name if election else "SGA-Wahl" }}</h1></div>
+<section class="card">
+  {% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
+
+  <h2>Mit der Kamera scannen</h2>
+  <p>Scanne mit der Kamera deines Handys den QR-Code, der gerade am Bildschirm vorne angezeigt wird. Du landest
+    dann automatisch auf deinem Stimmzettel.</p>
+
+  <h2>Oder: Code eingeben</h2>
+  <p class="muted small">Falls du keine Kamera zur Hand hast: Sobald dein Code am Bildschirm in Klartext steht,
+    hier eingeben.</p>
+  <form method="post" action="/sga/enter" autocomplete="off">
+    <label for="code">Zugangscode</label>
+    <input id="code" name="code" class="codeinput" value="{{ code }}" maxlength="12"
+           autocapitalize="characters" autocorrect="off" spellcheck="false" required autofocus>
+    <button class="btn primary big" type="submit">Weiter</button>
+  </form>
+</section>
+{% endblock %}

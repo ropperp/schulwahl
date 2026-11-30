@@ -1,0 +1,38 @@
+{% extends "admin_base.html" %}
+{% block title %}Zugänge · {{ e.name }}{% endblock %}
+{% block content %}
+{% include "_election_nav.html" %}
+
+{% if status != 'ended' %}
+<section class="card">
+  <h2>Zugänge erzeugen</h2>
+  {% if e.token_mode == 'live' %}
+  <p class="muted small">Live-Modus (Konferenz): Gib die Anzahl der anwesenden Lehrkräfte an. Danach geht es direkt
+    zur Beamer-Anzeige, die nacheinander je einen QR-Code zeigt. Weitere Zugänge lassen sich auch nachträglich
+    erzeugen, während die Wahl schon läuft (z. B. für Nachzügler).</p>
+  {% else %}
+  <p class="muted small">Kuvert-Modus: Es entsteht ein druckfertiges PDF zum Ausschneiden (wie bei den Schüler-Codes).</p>
+  {% endif %}
+  <form method="post" action="/admin/elections/{{ e.id }}/tokens"
+        {% if e.token_mode != 'live' %}target="_blank" data-reload-after="1500"{% endif %}>
+    <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
+    <label for="count">Anzahl</label>
+    <input id="count" name="count" type="number" min="1" max="2000" value="100" required>
+    <button class="btn primary">{{ 'Zugänge erzeugen & zum Beamer' if e.token_mode == 'live' else 'Zugänge erzeugen & PDF öffnen' }}</button>
+  </form>
+</section>
+{% endif %}
+
+<section class="card">
+  <h2>Übersicht</h2>
+  <p>Erzeugt: <strong>{{ part.total }}</strong> · Ausgegeben: <strong>{{ part.scanned }}</strong> ·
+    Abgestimmt: <strong>{{ part.used }}</strong> ({{ part.percent }} %)</p>
+  {% if e.token_mode == 'live' %}<p><a class="btn" href="/admin/elections/{{ e.id }}/beamer">📺 Zur Beamer-Anzeige</a></p>{% endif %}
+  {% if part.total > 0 %}
+  <p class="muted small">Fester Einstiegslink für alle (QR oder Adresse, z. B. zum Aushändigen):
+    <code>/sga/{{ e.id }}</code></p>
+  <img class="beamer-qr beamer-qr-small" src="/admin/elections/{{ e.id }}/sga-entry-qr.svg" alt="QR-Code zur Einstiegsseite dieser Wahl">
+  {% endif %}
+  <p class="muted small">Hier siehst du nur, <em>ob</em> ein Zugang verwendet wurde – nie, was damit gewählt wurde.</p>
+</section>
+{% endblock %}

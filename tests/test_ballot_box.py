@@ -95,8 +95,9 @@ def test_no_transaction_id_links_votes_to_codes(client, db, election):
 
 
 def test_pending_rows_have_no_code_reference():
+    """`points` (SGA-Punktewahl) ist erlaubt - es verknüpft nichts mit einem Code/Token, nur die Punktzahl der Zeile."""
     cols = {c.name for c in PendingBallot.__table__.columns}
-    assert cols == {"id", "race_id", "candidate_id"}
+    assert cols == {"id", "race_id", "candidate_id", "points"}
 
 
 def test_delete_election_removes_pending_ballots(client, db, election):

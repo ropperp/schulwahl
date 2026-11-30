@@ -1,0 +1,37 @@
+{% extends "admin_base.html" %}
+{% block title %}Wahlen importieren{% endblock %}
+{% block mainclass %}narrow{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Wahlen importieren</h1>
+  {% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
+  {% if preview is none %}
+  <p class="muted small">Datei aus „Wahlen exportieren“ hochladen. Danach siehst du eine Vorschau, bevor
+    wirklich etwas gespeichert wird.</p>
+  <form method="post" action="/admin/elections/import/preview" enctype="multipart/form-data">
+    <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
+    <label for="import_file">Export-Datei (ZIP)</label>
+    <input id="import_file" name="import_file" type="file" accept="application/zip,.zip" required>
+    <button class="btn primary big" type="submit">Datei prüfen</button>
+  </form>
+  {% else %}
+  {% if photo_problems %}<p class="muted small">{{ photo_problems }} Foto(s) in der Datei waren ungültig und werden ohne Foto übernommen.</p>{% endif %}
+  <form method="post" action="/admin/elections/import/confirm">
+    <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
+    <input type="hidden" name="file_b64" value="{{ file_b64 }}">
+    <ul class="candlist">
+      {% for pe in preview %}
+      <li><label class="check"><input type="checkbox" name="selected" value="{{ loop.index0 }}" checked>
+        <strong>{{ pe.name }}</strong>
+        <span class="muted small">({{ pe.start_at.strftime('%d.%m.%Y %H:%M') }}–{{ pe.end_at.strftime('%H:%M') }} Uhr,
+          {{ pe.races|length }} Wahlgänge, {{ pe.candidate_count }} Kandidat/innen, {{ pe.vote_count }} Stimmen-Einträge{% if pe.kind == 'sga' %}, SGA{% endif %})</span>
+      </label></li>
+      {% endfor %}
+    </ul>
+    <button class="btn primary big" type="submit">Ausgewählte importieren</button>
+  </form>
+  <p class="muted small">Schon vorhandene Wahlen (gleicher Name und Zeitraum) werden beim Import automatisch
+    übersprungen, nie überschrieben.</p>
+  {% endif %}
+</section>
+{% endblock %}

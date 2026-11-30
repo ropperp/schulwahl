@@ -10,7 +10,11 @@
   <h2>{{ it.e.name }}</h2>
   <p class="muted small">{{ it.e.start_at|local }} Uhr</p>
   {% for r in it.results %}
-    {% if r.decision == 'yes' and r.plan %}
+    {% if it.e.kind == 'sga' %}
+    <h3>{{ r.race.title }}</h3>
+    {% for p in r.placements %}<div class="winnerrow">{{ '⚖' if p.tie else '🏆' if p.rank == 1 else '🥈' }}
+      <span>Platz {{ p.rank }}: {{ p.candidates|map(attribute='name')|join(', ') }}</span></div>{% endfor %}
+    {% elif r.decision == 'yes' and r.plan %}
     <h3>{{ r.race.title }}{% if r.department %} <span class="tag {{ r.department|dept_class }}">{{ r.department }}</span>{% endif %}</h3>
     <div class="winnerrow">⚖ <span>Stichwahl: {{ r.plan|map(attribute='name')|join(', ') }}</span></div>
     {% elif r.winner or r.deputy %}

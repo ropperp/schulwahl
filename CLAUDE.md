@@ -28,10 +28,12 @@ app/models.py          Election, Department, Race, Candidate, Code, Vote, Pendin
 app/services.py        Status, Codes, cast_vote, flush_ballots (Urne), Auswertung (compute_results, decide), delete_election
 app/security.py        Passwörter (scrypt), Rollen/Abhängigkeiten (require_staff/require_admin, staff_form/admin_form), CSRF, Limiter, audit()
 app/candidate_io.py    Export/Import von Wahlgängen + Kandidaten (JSON, Fotos als Base64, strenge Prüfung vor dem Speichern)
+app/election_io.py     Export/Import GANZER abgeschlossener Wahlen (ZIP mit Prüfsumme, für einen Server-Umzug)
 app/accounts.py        Ersteinrichtung (Einrichtungscode, complete_setup), optional Start-Admin aus ADMIN_PASSWORD, set_password()
 app/manage.py          Kommandozeile (list-users, reset-password, create-user)
 app/routes/            vote.py (Schüler) | public.py (Ergebnis, Archiv, Bilder) | auth.py (Login, Ersteinrichtung /admin/setup, Konto) | users.py (Benutzer, Protokoll)
                        settings.py (Einstellungen) | elections.py (Wahlen, Dashboard, Stichwahlen, Exporte) | candidates.py | codes.py | common.py (Hilfen)
+                       sga.py (SGA-Punktewahl: öffentliche Token-Stimmabgabe + Zugänge/Beamer/Export-Import/Datenschutz-PDF im Backoffice)
 docs/ENTWICKLUNG.md    Entwickler-Handbuch; app/README.md Dateiübersicht. tests/test_docs.py erzwingt Erklärungssätze (Docstrings) für jede Funktion/Klasse/Datei
 app/settings.py        Schulname/Logo/QR-Adresse aus DB, Cache nur 5 s (mehrere Worker!)
 app/pdfs.py, images.py, timeutil.py, web.py
@@ -60,6 +62,20 @@ tests/                 test_voting, test_ballot_box, test_accounts, test_securit
 - `services.set_manual_results()` schreibt die eingetragenen Stimmenzahlen direkt nach `votes` (Route `/admin/elections/{id}/manual-results`, ersetzt bestehende Stimmen des Wahlgangs vollständig). Kein Umweg über Codes/Urne nötig, weil keine laufende geheime Abstimmung zu schützen ist.
 - `compute_results()`: bei `source == "manual"` ist die Konsistenzprüfung immer erfüllt (`expected = valid + invalid`, es gibt keine Codes zum Abgleich). Dashboard/öffentliche Ergebnisseite blenden die Wahlbeteiligung (Codes) für solche Wahlen aus.
 - Ab dann läuft alles normal weiter: Stichwahl-Entscheidung, Veröffentlichen, Archiv (`/vergangene`, `/ergebnis/{id}`) unterscheiden nicht, wie die `votes`-Zeilen entstanden sind.
+
+## SGA-Punktewahl (`Election.kind == "sga"`)
+- Eigener Wahltyp für die Lehrervertreter/innen-Wahl in den Schulgemeinschaftsausschuss: ein einziger Wahlgang mit `Race.voting_mode == "points"`, Kandidat/innen alphabetisch (nicht zufällig gemischt - bei Dropdowns gibt die Reihenfolge keinen Vorteil). Platz 1 bekommt `Race.points_start` (Default 6) Punkte, jeder weitere Platz einen weniger (`points_for_rank`, min. 1). `services.parse_points()` verlangt, dass jede Punktzahl aus `points_multiset()` genau einmal vergeben wird (serverseitig geprüft, funktioniert auch ohne JavaScript - `static/points.js` sperrt vergebene Punktzahlen nur zusätzlich in den anderen Dropdowns).
+- **Eigenes Token-Modell** (`Token`, keine Abteilungszuordnung) statt `Code`: 6-stellige Codes wie bei Schüler-Codes (gleiches Alphabet, global eindeutig), damit sie sich notfalls abtippen lassen. Zwei getrennte Felder: `used` steuert nur die Beamer-Anzeige (welcher Code als Nächstes gezeigt wird), `voted` ist die einzige echte Stimmsperre (atomar wie bei `Code.used`, siehe `cast_ranked_vote`). Kein Zeitstempel, keine Verknüpfung zur Stimme (Wahlgeheimnis wie bei Codes).
+- Zwei Zugangs-Modi (`Election.token_mode`): `"live"` (Konferenz, Beamer zeigt nacheinander je einen QR-Code; Start erst wenn alle gescannt haben oder "trotzdem starten", wie bei `start_now`) oder `"envelope"` (Kuvert-Zettel wie bei Schüler-Codes, fester Zeitraum). Fester Einstiegs-QR (`/sga/{election_id}`, ändert sich nie) bietet ein Menü: mit der Kamera scannen oder Code manuell eingeben (`/sga/enter`) - für Nachzügler ohne Smartphone-Kamera; die Beamer-Seite kann zusätzlich auf eine "Restliste" (alle offenen Codes in Klartext) umschalten.
+- **Die Wahl endet nie automatisch**, auch wenn alle Zugänge verbraucht sind - neue Zugänge lassen sich jederzeit nachtragen (`/admin/elections/{id}/tokens`, solange nicht `ended`) und funktionieren sofort, wenn die Wahl schon läuft (kein Wartezimmer mehr nach dem Start).
+- Gleichstand (`services.decide_points()`) wird nur markiert (`tie: True`), nie automatisch aufgelöst - `Race.tiebreak_rule` ist als Erweiterungspunkt für eine spätere Regel vorgesehen.
+- `compute_results()` hat für `voting_mode == "points"` einen eigenen Zweig (Punktesumme statt Stimmen, `placements` statt `decision`/`plan`); Dashboard/Protokoll/CSV/öffentliche Ergebnisseite verzweigen entsprechend (`points_results_block` statt `results_block`). Kein PDF-Protokoll für SGA-Wahlen (nur CSV) - `protocol.pdf`/`protocol-form.pdf` lehnen mit 400 ab.
+- Export/Import (`election_io.py`) trägt `kind`/`token_mode` mit; importierte Punkte-Stimmen tragen `Vote.points`.
+
+## Export/Import ganzer Wahlen (`election_io.py`)
+- Nur bereits **beendete** Wahlen exportierbar (`/admin/elections/export`, nur Administrator). ZIP mit `elections.json` (inkl. SHA-256-Prüfsumme über den Rest der Datei) plus Kandidatenfotos als eigene Dateien. Enthält NIE Codes/Tokens (weder benutzt noch unbenutzt) und keine Benutzerkonten.
+- Import (`/admin/elections/import`) ist zweistufig: `parse()` prüft die ganze Datei (inkl. Prüfsumme) ohne zu speichern, die Vorschau trägt die hochgeladene Datei als Base64 in einem Hidden-Feld weiter (zustandslos, funktioniert auch bei mehreren Worker-Prozessen); `apply()` legt dann die ausgewählten Wahlen mit neuen IDs an. Schon vorhandene Wahlen (gleicher Name + Zeitraum, `is_duplicate()`) werden übersprungen, nie überschrieben.
+- `export_elections()` ruft zuerst `flush_ballots()` auf jede Wahl - sonst wären gerade erst beendete Wahlen mit noch nicht ausgezählten Stimmen in der Urne (`pending_ballots`) im Export leer.
 
 ## Design (HTL-1-Designrichtlinien)
 - Farben: Dunkelblau `#002f45` (Kopf/Footer/dunkler Grund), Hellblau `#0088ad` (Akzent); Abteilungen `.dept-mb/et/me/lu` (`#004e8c`, `#d2232a`, `#007a8b`, `#19682d`) über den Jinja-Filter `dept_class` (`web.py`). Tokens als CSS-Variablen in `static/style.css`, Hell/Dunkel über `data-theme` + `prefers-color-scheme`.

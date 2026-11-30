@@ -1,0 +1,37 @@
+{% extends "admin_base.html" %}
+{% block title %}Neue SGA-Wahl{% endblock %}
+{% block mainclass %}narrow{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Neue SGA-Wahl</h1>
+  <p class="muted small">Punktewahl der Lehrervertreter/innen für den Schulgemeinschaftsausschuss. Nur Lehrer/innen
+    wählen, per Einmal-Zugang (kein Code pro Abteilung/Klasse).</p>
+  {% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
+  <form method="post" action="/admin/elections/sga">
+    <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
+    <label for="name">Name der Wahl</label>
+    <input id="name" name="name" placeholder="SGA-Wahl 2026 (Tagesschule)" maxlength="40" required>
+
+    <label for="points_start">Startpunktzahl (Platz 1)</label>
+    <input id="points_start" name="points_start" type="number" min="2" max="20" value="6" required>
+    <p class="muted small">Platz 1 bekommt diese Punktzahl, jeder weitere Platz einen weniger (mindestens 1 Punkt).
+      Bei 4 Kandidat/innen und Startpunktzahl 6 also 6, 5, 4, 3.</p>
+
+    <label>Wie werden die Zugänge ausgegeben?</label>
+    <label class="mode"><input type="radio" name="token_mode" value="live" checked>
+      <span><strong>Live (Konferenz)</strong><br><span class="muted small">Beamer zeigt nacheinander je einen
+        QR-Code; die Wahl startet erst, wenn alle gescannt haben (oder die Wahlleitung „trotzdem“ startet).</span></span></label>
+    <label class="mode"><input type="radio" name="token_mode" value="envelope">
+      <span><strong>Kuvert (über den Tag verteilt)</strong><br><span class="muted small">Druckfertige Zettel zum
+        Ausschneiden, mit festem Start- und Endzeitpunkt wie bei einer normalen Wahl.</span></span></label>
+
+    <div class="grid2">
+      <div><label for="start_at">Start</label><input id="start_at" name="start_at" type="datetime-local" value="{{ start }}"></div>
+      <div><label for="end_at">Ende</label><input id="end_at" name="end_at" type="datetime-local" value="{{ end }}"></div>
+    </div>
+    <p class="muted small">(Zeitraum wird nur im Kuvert-Modus verwendet; im Live-Modus startet die Wahl erst beim
+      Klick auf „Wahl starten“ am Beamer.)</p>
+    <button class="btn primary big" type="submit">SGA-Wahl anlegen</button>
+  </form>
+</section>
+{% endblock %}

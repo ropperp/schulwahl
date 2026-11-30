@@ -52,6 +52,13 @@ _NEW_COLUMNS = [
     ("codes", "group_name", "VARCHAR(100) NOT NULL DEFAULT ''"),
     ("elections", "source", "VARCHAR(10) NOT NULL DEFAULT 'live'"),
     ("users", "full_name", "VARCHAR(100) NOT NULL DEFAULT ''"),
+    ("elections", "kind", "VARCHAR(20) NOT NULL DEFAULT 'standard'"),
+    ("elections", "token_mode", "VARCHAR(20) NOT NULL DEFAULT ''"),
+    ("races", "voting_mode", "VARCHAR(20) NOT NULL DEFAULT ''"),
+    ("races", "points_start", "INTEGER NOT NULL DEFAULT 6"),
+    ("races", "tiebreak_rule", "VARCHAR(30) NOT NULL DEFAULT ''"),
+    ("votes", "points", "INTEGER"),
+    ("pending_ballots", "points", "INTEGER"),
 ]
 
 

@@ -114,11 +114,14 @@ def test_concurrent_double_submit_counts_once(client, db, election):
 
 
 def test_votes_are_not_linked_to_codes():
-    """Wahlgeheimnis: Strukturell darf es keine Verbindung zwischen votes und codes geben."""
+    """Wahlgeheimnis: Strukturell darf es keine Verbindung zwischen votes und codes/tokens geben.
+
+    `points` (SGA-Punktewahl) ist erlaubt - es ist nur die Punktzahl der Zeile, keine Verknüpfung zu einem Code/Token.
+    """
     from app.models import Vote
     cols = {c.name for c in Vote.__table__.columns}
-    assert cols == {"id", "race_id", "candidate_id"}
-    assert not any(fk.column.table.name == "codes" for c in Vote.__table__.columns for fk in c.foreign_keys)
+    assert cols == {"id", "race_id", "candidate_id", "points"}
+    assert not any(fk.column.table.name in ("codes", "tokens") for c in Vote.__table__.columns for fk in c.foreign_keys)
 
 
 def test_no_cookie_for_voters(client, db, election):
