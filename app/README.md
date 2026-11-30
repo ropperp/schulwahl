@@ -21,4 +21,4 @@ Ausführliche Erklärung: [`docs/ENTWICKLUNG.md`](../docs/ENTWICKLUNG.md). Jede 
 | `manage.py` | Kommandozeile für Notfälle (Passwort zurücksetzen, Einrichtungscode anzeigen) |
 | `routes/` | Alle Web-Seiten, eine Datei pro Aufgabe (Übersicht in `routes/__init__.py`) |
 | `templates/` | HTML-Vorlagen (`base.html` = Rahmen, `admin_*.html` = Backoffice) |
-| `static/` | `style.css`, `theme.js`, `app.js`, `points.js`, `fonts/`; SGA-Scanner: `jsqr.js` (lokal vendored, MIT-Lizenz in `LICENSE-jsQR.txt`), `sga_scan.js`, `sga_wait.js`, `sga_beamer.js` |
+| `static/` | `style.css`, `theme.js`, `app.js`, `points.js`, `fonts/`; SGA-Scanner: `jsqr.js` (lokal vendored, MIT-Lizenz in `LICENSE-jsQR.txt`), `sga_scan.js`, `sga_wait.js`, `sga_beamer.js` (bedient jetzt auch den Live-/Wahlbüro-Beamer von Standardwahlen); `vote_wait.js` (Wartezimmer-Polling für Standardwahlen im Live-/Wahlbüro-Modus) |

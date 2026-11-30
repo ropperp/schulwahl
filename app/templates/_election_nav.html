@@ -12,6 +12,9 @@
   <a href="/admin/elections/{{ e.id }}/manual-results" class="{{ 'on' if tab == 'manual_results' }}">Ergebnisse eintragen</a>
   {% else %}
   <a href="/admin/elections/{{ e.id }}/codes" class="{{ 'on' if tab == 'codes' }}">Codes</a>
+  {% if e.token_mode in ('live', 'desk') %}
+  <a href="/admin/elections/{{ e.id }}/beamer" class="{{ 'on' if tab == 'beamer' }}">Beamer</a>
+  {% endif %}
   {% endif %}
   <a href="/admin/elections/{{ e.id }}/dashboard" class="{{ 'on' if tab == 'dashboard' }}">Dashboard</a>
 </nav>

@@ -32,7 +32,8 @@ class Election(Base):
     source: Mapped[str] = mapped_column(String(10), default="live", server_default="live")
     # "standard": Schulsprecher/Abteilungssprecher mit Codes. "sga": SGA-Punktewahl mit Einmal-Tokens (keine Abteilungen)
     kind: Mapped[str] = mapped_column(String(20), default="standard", server_default="standard")
-    # Nur bei kind == "sga": "live" (Konferenz, Beamer), "envelope" (Kuvert-Zettel) oder "desk" (Wahlbüro-Tablet)
+    # "" (nur Standardwahlen, Vorgabe) oder: "live" (Konferenz, Beamer), "envelope" (Kuvert-Zettel) oder
+    # "desk" (Wahlbüro-Tablet) - bei Standardwahlen UND bei der SGA-Punktewahl nutzbar
     token_mode: Mapped[str] = mapped_column(String(20), default="", server_default="")
     # Ob das freie "Klasse"-Feld bei Kandidat/innen angezeigt wird - aus bei SGA-Wahlen (Lehrkräfte haben keine
     # Klasse), sonst per Schalter auf der Kandidat/innen-Seite abschaltbar (z. B. für andere Personengruppen ohne Klasse)
@@ -120,6 +121,9 @@ class Code(Base):
     used: Mapped[bool] = mapped_column(Boolean, default=False)
     batch: Mapped[str] = mapped_column(String(32), default="", index=True)
     group_name: Mapped[str] = mapped_column(String(100), default="", server_default="")  # Klasse (nur Modus "class")
+    # Nur bei Election.token_mode in ("live", "desk"): Beamer-Anzeige (welcher Code als Nächstes gezeigt wird),
+    # KEINE Stimmsperre (das bleibt `used`, wie beim Kuvert-Modus) - wie Token.used bei der SGA-Punktewahl.
+    claimed: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
     department: Mapped[Department] = relationship()
 

@@ -4,10 +4,10 @@
 {% block content %}
 <div class="row between pagehead"><h1>Wahlen</h1>
   <div class="row gap wrap">
-    <a class="btn primary" href="/admin/elections/new">+ Neue Wahl</a>
-    <a class="btn" href="/admin/elections/new-sga">+ Neue SGA-Wahl</a>
-    {{ info("SGA = Schulgemeinschaftsausschuss. Eigener Wahltyp für die Wahl der Lehrervertreter/innen dorthin: "
-           "Punktevergabe per Dropdown statt Einzelstimme, mit Einmal-Zugängen statt gedruckten Codes.") }}
+    <a class="btn primary" href="/admin/elections/wizard">+ Wahl erstellen</a>
+    {{ info("Fragt Schritt für Schritt ab: Einzelstimme oder Punktesystem (SGA = Schulgemeinschaftsausschuss, "
+           "die Wahl der Lehrervertreter/innen dorthin), dann die Stimmabgabemethode, dann Details und "
+           "Kandidat/innen.") }}
     {% if user.role == 'admin' %}
     <a class="btn" href="/admin/elections/export">⬇ Export</a>
     <a class="btn" href="/admin/elections/import">⬆ Import</a>

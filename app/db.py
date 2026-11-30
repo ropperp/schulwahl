@@ -62,6 +62,7 @@ _NEW_COLUMNS = [
     ("races", "tie_break_order", "VARCHAR(1000) NOT NULL DEFAULT ''"),
     ("elections", "show_class", "BOOLEAN NOT NULL DEFAULT TRUE"),
     ("departments", "is_general", "BOOLEAN NOT NULL DEFAULT FALSE"),
+    ("codes", "claimed", "BOOLEAN NOT NULL DEFAULT FALSE"),
 ]
 
 

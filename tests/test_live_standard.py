@@ -1,0 +1,183 @@
+"""Live-/Wahlbüro-Modus auch für Standardwahlen (nicht nur SGA): Beamer zeigt Codes statt Tokens."""
+import re
+from datetime import timedelta
+
+from sqlalchemy import select
+
+from app.models import Code, Election
+from app.services import generate_codes
+from app.timeutil import fmt_local, input_local, utcnow
+from tests.conftest import admin_login, csrf, make_codes
+
+
+def _running_desk_election(db, departments=1):
+    """Laufende Standardwahl im Wahlbüro-Modus mit einer Abteilung und zwei Kandidat/innen."""
+    from app.models import Candidate, Department, Race
+    e = Election(name="Wahlbüro Standard", start_at=utcnow() - timedelta(minutes=5),
+                end_at=utcnow() + timedelta(hours=2), token_mode="desk")
+    db.add(e)
+    db.flush()
+    dept = Department(election_id=e.id, name="ET")
+    db.add(dept)
+    db.flush()
+    e.departments = [dept]
+    race = Race(election_id=e.id, title="Schulsprecher/in", position=0)
+    e.races.append(race)
+    db.flush()
+    race.candidates = [Candidate(name="Anna"), Candidate(name="Ben")]
+    db.commit()
+    return e, dept, race
+
+
+# ---------------------------------------------------------------- Anlegen mit token_mode
+
+def test_create_live_mode_uses_lobby_placeholder_like_sga(client, db):
+    token = admin_login(client)
+    r = client.post("/admin/elections", data={
+        "csrf_token": token, "name": "Konferenz-Wahl", "token_mode": "live",
+        "departments": "", "standard_races": "1",
+    })
+    assert r.status_code == 303
+    e = db.scalar(select(Election).where(Election.name == "Konferenz-Wahl"))
+    assert e.token_mode == "live"
+    assert e.start_at > utcnow() + timedelta(days=365)  # Lobby-Platzhalter, kein echter Zeitplan
+
+
+def test_create_desk_mode_uses_real_schedule(client, db):
+    token = admin_login(client)
+    start = utcnow() + timedelta(hours=1)
+    r = client.post("/admin/elections", data={
+        "csrf_token": token, "name": "Wahlbüro-Wahl", "token_mode": "desk",
+        "start_at": input_local(start), "end_at": input_local(start + timedelta(hours=2)),
+        "departments": "", "standard_races": "1",
+    })
+    assert r.status_code == 303
+    e = db.scalar(select(Election).where(Election.name == "Wahlbüro-Wahl"))
+    assert e.token_mode == "desk"
+    assert e.start_at < utcnow() + timedelta(days=1)
+
+
+def test_create_without_token_mode_is_unchanged_plain_codes(client, db, election):
+    assert election.token_mode == ""
+
+
+# ---------------------------------------------------------------- Codes-Seite und Beamer
+
+def test_codes_page_offers_beamer_link_and_redirects_after_generation(client, db):
+    e, dept, race = _running_desk_election(db)
+    token = admin_login(client)
+    r = client.get(f"/admin/elections/{e.id}/codes")
+    assert "Zur Beamer-/Tablet-Anzeige" in r.text
+    r = client.post(f"/admin/elections/{e.id}/codes",
+                    data={"csrf_token": token, "department_id": str(dept.id), "count": "5"})
+    assert r.status_code == 303 and r.headers["location"].endswith(f"/elections/{e.id}/beamer")
+
+
+def test_envelope_mode_codes_page_unchanged(client, db, election):
+    """Ohne token_mode (Default "") bleibt alles wie zuvor: PDF-Download, kein Beamer-Link."""
+    admin_login(client)
+    r = client.get(f"/admin/elections/{election.id}/codes")
+    assert "Zur Beamer" not in r.text
+    assert 'target="_blank"' in r.text
+
+
+def test_beamer_shows_generic_instructions_for_standard_election(client, db):
+    e, dept, race = _running_desk_election(db)
+    make_codes_result = generate_codes(db, e, dept, 3)
+    admin_login(client)
+    r = client.get(f"/admin/elections/{e.id}/beamer")
+    assert r.status_code == 200
+    assert "Das ist dein Code" in r.text
+    assert "Mit der Handykamera scannen oder den Code unten eintippen." in r.text
+    assert "Code scannen" not in r.text  # SGA-spezifischer In-Browser-Scanner-Hinweis nicht hier
+
+
+def test_beamer_qr_svg_is_generated_for_standard_election(client, db):
+    e, dept, race = _running_desk_election(db)
+    generate_codes(db, e, dept, 2)
+    admin_login(client)
+    r = client.get(f"/admin/elections/{e.id}/beamer-qr.svg")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/svg+xml"
+
+
+def test_nav_shows_beamer_tab_only_for_live_or_desk_standard_elections(client, db, election):
+    admin_login(client)
+    r = client.get(f"/admin/elections/{election.id}/codes")
+    assert '/beamer"' not in r.text
+
+    e, dept, race = _running_desk_election(db)
+    r = client.get(f"/admin/elections/{e.id}/codes")
+    assert f'href="/admin/elections/{e.id}/beamer"' in r.text
+
+
+# ---------------------------------------------------------------- /c/{code}: Einlösen, Wartezimmer, Stimmabgabe
+
+def test_envelope_code_link_only_prefills_as_before(client, db, election):
+    """Regression: ohne Live-/Wahlbüro-Modus darf /c/{code} weiterhin NICHTS verbrauchen."""
+    code = make_codes(db, election, 0, 1)[0]
+    r = client.get(f"/c/{code}")
+    assert r.status_code == 200
+    assert f'value="{code}"' in r.text
+    db.expire_all()
+    assert db.scalar(select(Code).where(Code.code == code)).claimed is False
+
+
+def test_desk_code_link_claims_and_opens_ballot_when_running(client, db):
+    e, dept, race = _running_desk_election(db)
+    code = generate_codes(db, e, dept, 1) and db.scalar(select(Code).where(Code.election_id == e.id)).code
+    r = client.get(f"/c/{code}")
+    assert r.status_code == 200
+    assert 'name="race_' in r.text
+    db.expire_all()
+    c = db.scalar(select(Code).where(Code.code == code))
+    assert c.claimed is True and c.used is False
+
+
+def test_desk_code_link_shows_wait_room_with_start_time_when_planned(client, db):
+    from app.models import Candidate, Department, Race
+    start = utcnow() + timedelta(minutes=30)
+    e = Election(name="Wahlbüro Wartet", start_at=start, end_at=start + timedelta(hours=2), token_mode="desk")
+    db.add(e)
+    db.flush()
+    dept = Department(election_id=e.id, name="ET")
+    db.add(dept)
+    db.flush()
+    e.departments = [dept]
+    race = Race(election_id=e.id, title="Schulsprecher/in", position=0)
+    e.races.append(race)
+    db.flush()
+    race.candidates = [Candidate(name="Anna"), Candidate(name="Ben")]
+    db.commit()
+    generate_codes(db, e, dept, 1)
+    code = db.scalar(select(Code).where(Code.election_id == e.id)).code
+
+    r = client.get(f"/c/{code}")
+    assert r.status_code == 200 and "Bitte warten" in r.text
+    assert fmt_local(start) in r.text
+    db.expire_all()
+    assert db.scalar(select(Code).where(Code.code == code)).claimed is True  # trotzdem schon "ausgegeben"
+
+    r = client.get(f"/vote/wait-status?code={code}")
+    assert r.status_code == 200 and r.json()["status"] == "planned"
+
+    e.start_at = utcnow() - timedelta(minutes=1)
+    db.commit()
+    r = client.get(f"/vote/wait-status?code={code}")
+    assert r.json()["status"] == "running"
+
+
+def test_wait_status_rejects_unknown_code(client):
+    r = client.get("/vote/wait-status?code=ZZZZZZ")
+    assert r.status_code == 400 and r.json() == {"error": "notfound"}
+
+
+def test_desk_code_can_still_vote_after_claim(client, db):
+    e, dept, race = _running_desk_election(db)
+    generate_codes(db, e, dept, 1)
+    code = db.scalar(select(Code).where(Code.election_id == e.id)).code
+    client.get(f"/c/{code}")  # claim
+    cand_id = race.candidates[0].id
+    r = client.post("/vote/submit", data={"code": code, f"race_{race.id}": str(cand_id)})
+    assert r.status_code == 200 and "Danke" in r.text
+    db.expire_all()
+    assert db.scalar(select(Code).where(Code.code == code)).used is True

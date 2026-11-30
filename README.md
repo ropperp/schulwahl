@@ -16,7 +16,10 @@ Schul-Server – keine Cloud, keine fremde Firma sieht die Daten.
   immer von Menschen, nie automatisch - alternativ kann die Wahlleitung einen Gleichstand auch direkt per **Los/Münze**
   eintragen.
 - Standardwahlen funktionieren auch **ohne eigene Abteilungen** (z. B. für eine Personengruppe ohne
-  Abteilungszuordnung) und können das "Klasse"-Feld bei Kandidat/innen ein- oder ausblenden.
+  Abteilungszuordnung), können das "Klasse"-Feld bei Kandidat/innen ein- oder ausblenden und - wie die
+  SGA-Punktewahl - per Beamer live oder im Wahlbüro ohne Warteraum laufen statt nur mit gedruckten Kuvert-Codes.
+- **Ein Button „Wahl erstellen“** führt in drei Schritten (Wahlmethode, Stimmabgabemethode, Details/Kandidat/innen)
+  durch das Anlegen, egal ob Einzelstimmen- oder Punktewahl.
 - **SGA-Punktewahl** (eigener Wahltyp für die Lehrervertreter/innen-Wahl): Lehrkräfte vergeben per Dropdown an jede/n
   Kandidat/in eine Punktzahl, mit Einmal-Zugängen statt Codes - live am Beamer (ein QR nach dem anderen, im Browser per
   Kamera-Scanner eingelöst, plus fester Einstiegslink mit Code-Eingabe für alle ohne Kamera), im Wahlbüro per Tablet

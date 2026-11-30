@@ -1,0 +1,24 @@
+{% extends "admin_base.html" %}
+{% block title %}Wahl erstellen{% endblock %}
+{% block mainclass %}narrow{% endblock %}
+{% block content %}
+<section class="card wizard-step">
+  <p class="muted small">Schritt 2 von 3</p>
+  <h1>Stimmabgabemethode</h1>
+  <form method="post" action="/admin/elections/wizard/step3">
+    <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
+    <input type="hidden" name="kind" value="{{ kind }}">
+    <label class="mode"><input type="radio" name="token_mode" value="live">
+      <span><strong>Live (Konferenz)</strong><br><span class="muted small">Beamer zeigt nacheinander je einen
+        QR-Code; die Wahl startet erst, wenn alle gescannt haben (oder die Wahlleitung „trotzdem“ startet).</span></span></label>
+    <label class="mode"><input type="radio" name="token_mode" value="envelope" checked>
+      <span><strong>Kuvert (über den Tag verteilt)</strong><br><span class="muted small">Druckfertige Zettel zum
+        Ausschneiden, mit festem Start- und Endzeitpunkt wie bei einer normalen Wahl.</span></span></label>
+    <label class="mode"><input type="radio" name="token_mode" value="desk">
+      <span><strong>Wahlbüro (Tablet)</strong><br><span class="muted small">Alle kommen einzeln nacheinander herein
+        (z. B. über 1,5 Stunden) - kein Warteraum, kein gemeinsamer Start. Ein Tablet zeigt am festen Zeitraum
+        laufend den nächsten Zugangs-QR-Code; es wird nichts ausgedruckt.</span></span></label>
+    <button class="btn primary big" type="submit">Weiter</button>
+  </form>
+</section>
+{% endblock %}

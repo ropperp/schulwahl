@@ -11,7 +11,7 @@ from ..db import get_db
 from ..models import Code
 from ..pdfs import codes_pdf
 from ..security import audit, require_staff, staff_form
-from ..services import (election_status, generate_codes, participation)
+from ..services import election_status, generate_codes, participation, scanned_count
 from ..web import flash, render
 from .common import (get_election, go, not_found)
 
@@ -36,6 +36,7 @@ def codes_page(request: Request, election_id: int, department_id: int | None = N
     codes = db.scalars(q).all()
     codes.sort(key=lambda c: (c.department.name, c.group_name, c.code))
     return render(request, "admin_codes.html", e=e, status=election_status(e), part=participation(db, e),
+                  scanned=scanned_count(db, e) if e.token_mode in ("live", "desk") else None,
                   codes=codes, department_id=department_id, group_name=group_name, state=state, tab="codes",
                   qr_url=app_settings.public_url(request), is_admin=request.state.user.role == "admin")
 
@@ -100,6 +101,10 @@ def make_codes(request: Request, election_id: int, form=Depends(staff_form), db:
     batch = generate_codes(db, e, dept, count, group)
     audit(db, request, "codes_created", f"{e.name}: {count} für {dept.name}{' · ' + group if group else ''}")
     db.commit()
+    if e.token_mode in ("live", "desk"):
+        flash(request, f"{count} Codes für {dept.name}{' · ' + group if group else ''} erzeugt. "
+                      "Weiter zur Beamer-/Tablet-Anzeige.")
+        return go(f"/admin/elections/{e.id}/beamer")
     flash(request, f"{count} Codes für {dept.name}{' · ' + group if group else ''} erzeugt. Das PDF wird geöffnet.")
     return go(f"/admin/elections/{e.id}/codes.pdf?batch={batch}")
 

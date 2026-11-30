@@ -379,6 +379,39 @@ def token_participation(db: Session, election: Election) -> dict:
     return {"total": total, "scanned": scanned, "used": voted, "percent": pct, "departments": []}
 
 
+# ---------------------------------------------------------------- Live/Wahlbüro-Modus für Standardwahlen (Beamer)
+
+def claim_code(db: Session, code: Code) -> None:
+    """Markiert den Code als 'ausgegeben' (Beamer zeigt sofort den nächsten) - wie `claim_token` bei der
+    SGA-Punktewahl. KEINE Stimmsperre (dafür bleibt `Code.used`, siehe `cast_vote`)."""
+    if not code.claimed:
+        db.execute(update(Code).where(Code.id == code.id, Code.claimed.is_(False)).values(claimed=True))
+        db.commit()
+
+
+def next_unclaimed_code(db: Session, election: Election) -> Code | None:
+    """Für die Beamer-Anzeige (Live/Wahlbüro-Modus einer Standardwahl): der nächste noch nicht ausgegebene Code,
+    über alle Abteilungen hinweg (die Codes sind ja schon vorab je Abteilung erzeugt worden)."""
+    return db.scalar(
+        select(Code).where(Code.election_id == election.id, Code.claimed.is_(False)).order_by(Code.id).limit(1)
+    )
+
+
+def unclaimed_codes(db: Session, election: Election) -> list[Code]:
+    """Für die „Restliste“ am Beamer: alle noch nicht ausgegebenen Codes zum Abtippen."""
+    return list(db.scalars(
+        select(Code).where(Code.election_id == election.id, Code.claimed.is_(False)).order_by(Code.id)
+    ))
+
+
+def scanned_count(db: Session, election: Election) -> int:
+    """Anzahl bereits ausgegebener (nicht zwingend schon abgestimmter) Codes - für die Beamer-Anzeige im
+    Live/Wahlbüro-Modus einer Standardwahl, analog zu `token_participation()["scanned"]`."""
+    return db.scalar(
+        select(func.count()).select_from(Code).where(Code.election_id == election.id, Code.claimed.is_(True))
+    ) or 0
+
+
 def parse_tie_break(race: Race) -> dict[int, list[int]]:
     """Liest `Race.tie_break_order` (JSON-Text) als {Stimmen- oder Punktewert: [Kandidat-IDs in entschiedener
     Reihenfolge, Sieger/in zuerst]}. Ungültiger/leerer Inhalt zählt als "nichts entschieden"."""

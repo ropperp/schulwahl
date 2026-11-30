@@ -33,23 +33,65 @@ def overview(request: Request, db: Session = Depends(get_db), _=Depends(require_
 
 @router.get("/elections/new")
 def new_form(request: Request, _=Depends(require_staff)):
-    """Formular „Neue Wahl“ (Zeiten sind mit morgen 8 Stunden vorbelegt)."""
+    """Formular „Neue Wahl“ (Zeiten sind mit morgen 8 Stunden vorbelegt). Nicht mehr verlinkt (siehe Assistent
+    `/elections/wizard`), bleibt aber als direkte Route erreichbar/getestet."""
     from ..timeutil import input_local
     start = utcnow().replace(second=0, microsecond=0) + timedelta(days=1)
     return render(request, "admin_new.html", start=input_local(start),
                   end=input_local(start + timedelta(hours=8)), error=None)
 
 
+# ------------------------------------------------------------ Assistent „Wahl erstellen“ (ein Button, mehrere Schritte)
+#
+# Reine Oberflächen-Orchestrierung: jeder Schritt trägt die bisherigen Antworten als versteckte Formularfelder
+# weiter (wie bei der Import-Vorschau in election_io) - der letzte Schritt sendet direkt an die schon bestehende,
+# geprüfte Route (`/admin/elections` bzw. `/admin/elections/sga`), es gibt keine eigene Anlege-Logik im Assistenten.
+# Muss VOR der generischen `/elections/{election_id}`-Route stehen (gleiche Falle wie `/elections/new`, siehe CLAUDE.md).
+
+@router.get("/elections/wizard")
+def wizard_step1(request: Request, _=Depends(require_staff)):
+    """Schritt 1: Wahlmethode (Einzelstimme oder Punktesystem)."""
+    return render(request, "admin_wizard_step1.html")
+
+
+@router.post("/elections/wizard/step2")
+def wizard_step2(request: Request, form=Depends(staff_form)):
+    """Schritt 2: Stimmabgabemethode (Live/Kuvert/Wahlbüro) - gilt gleich für beide Wahlmethoden."""
+    kind = "sga" if form.get("kind") == "sga" else "standard"
+    return render(request, "admin_wizard_step2.html", kind=kind)
+
+
+@router.post("/elections/wizard/step3")
+def wizard_step3(request: Request, form=Depends(staff_form)):
+    """Schritt 3: Wahldetails, Kandidat/innen, Klasse/Abteilungen - sendet direkt an die bestehende Anlege-Route."""
+    kind = "sga" if form.get("kind") == "sga" else "standard"
+    token_mode = str(form.get("token_mode", "")) if form.get("token_mode") in ("live", "envelope", "desk") else "envelope"
+    start = utcnow().replace(second=0, microsecond=0) + timedelta(days=1)
+    from ..timeutil import input_local
+    return render(request, "admin_wizard_step3.html", kind=kind, token_mode=token_mode,
+                  start=input_local(start), end=input_local(start + timedelta(hours=8)))
+
+
 @router.post("/elections")
 def create(request: Request, form=Depends(staff_form), db: Session = Depends(get_db)):
-    """Legt eine Wahl an (Name höchstens 40 Zeichen), optional mit Standard-Wahlgängen und Kandidaten aus einer Export-Datei."""
+    """Legt eine Wahl an (Name höchstens 40 Zeichen), optional mit Standard-Wahlgängen und Kandidaten aus einer
+    Export-Datei. `token_mode` "live"/"desk" bringen wie bei der SGA-Punktewahl eine Beamer-/Tablet-Anzeige statt
+    gedruckter Code-Zettel mit (bei "live" wird Start/Ende dafür durch den Lobby-Platzhalter ersetzt, siehe
+    `create_sga()`); leer oder "envelope" bedeuten unverändert gedruckte Kuvert-Codes."""
     name = str(form.get("name", "")).strip()
     dept_names = [d.strip() for d in str(form.get("departments", "")).splitlines() if d.strip()]
-    try:
-        start, end = parse_local(str(form.get("start_at", ""))), parse_local(str(form.get("end_at", "")))
-    except ValueError:
-        start = end = None
+    token_mode = str(form.get("token_mode", "")) if form.get("token_mode") in ("live", "envelope", "desk") else ""
+    source = "manual" if form.get("source") == "manual" else "live"
     error = None
+    start = end = None
+    if token_mode == "live" and source != "manual":
+        start = utcnow() + timedelta(days=3650)
+        end = start + timedelta(hours=12)
+    else:
+        try:
+            start, end = parse_local(str(form.get("start_at", ""))), parse_local(str(form.get("end_at", "")))
+        except ValueError:
+            start = end = None
     if not name:
         error = "Bitte einen Namen angeben."
     elif name_problem(name):
@@ -71,9 +113,9 @@ def create(request: Request, form=Depends(staff_form), db: Session = Depends(get
         return render(request, "admin_new.html", 400, error=error, start=form.get("start_at", ""),
                       end=form.get("end_at", ""))
 
-    source = "manual" if form.get("source") == "manual" else "live"
-    e = Election(name=name, start_at=start, end_at=end, source=source,
-                 code_mode="class" if form.get("code_mode") == "class" else "department")
+    e = Election(name=name, start_at=start, end_at=end, source=source, token_mode=token_mode,
+                 code_mode="class" if form.get("code_mode") == "class" else "department",
+                 show_class=str(form.get("show_class", "1")) == "1")
     # Ohne eingetragene Abteilungen (z. B. Personengruppe ohne Abteilungszuordnung, nur Kuvert/Klassen-Verteilung):
     # ein Platzhalter als Codes-Ziel, aber kein eigener Abteilungssprecher-Wahlgang dafür (siehe Department.is_general).
     e.departments = [Department(name=n) for n in dept_names] if dept_names else [Department(name="Allgemein", is_general=True)]

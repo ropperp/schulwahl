@@ -1,10 +1,12 @@
 """Seiten für Schüler: Code eingeben, wählen, prüfen, abschicken."""
 from fastapi import APIRouter, Depends, Request
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from ..db import get_db
+from ..models import Election
 from ..security import client_ip, code_limiter, public_form
-from ..services import VoteError, ballot_for, cast_vote, lookup_code, parse_choices
+from ..services import VoteError, ballot_for, cast_vote, claim_code, election_status, lookup_code, parse_choices
 from ..web import render
 
 router = APIRouter()
@@ -34,10 +36,45 @@ def index(request: Request):
 
 
 @router.get("/c/{code}")
-def index_with_code(request: Request, code: str):
-    # Der Link aus dem QR-Code füllt nur das Feld aus. Es wird nichts verbraucht.
-    """Ziel des QR-Links: füllt nur das Code-Feld aus, verbraucht nichts."""
-    return render(request, "index.html", error=None, code=code[:12])
+def index_with_code(request: Request, code: str, db: Session = Depends(get_db)):
+    """Ziel des QR-Links: bei Kuvert-Codes füllt er nur das Feld aus, verbraucht nichts (unverändert). Im
+    Live-/Wahlbüro-Modus (`Election.token_mode`) scannt er sofort ein (Beamer zeigt den nächsten Code) und
+    zeigt Wartezimmer oder Stimmzettel - wie beim Token-Link der SGA-Punktewahl (`/t/{token}`)."""
+    try:
+        c = lookup_code(db, code)
+    except VoteError:
+        return render(request, "index.html", error=None, code=code[:12])
+    election = db.get(Election, c.election_id)
+    if election.token_mode not in ("live", "desk"):
+        return render(request, "index.html", error=None, code=code[:12])
+    blocked = _check_rate(request)
+    if blocked:
+        return blocked
+    if c.used:
+        return _entry_error(request, VoteError("Dieser Code wurde bereits verwendet.", "used"), code)
+    status = election_status(election)
+    if status == "ended":
+        return _entry_error(request, VoteError("Die Wahl ist beendet.", "closed"), code)
+    claim_code(db, c)
+    if status == "planned":
+        return render(request, "vote_wait.html", election=election, code=c.code)
+    return _open_ballot(request, db, code)
+
+
+@router.get("/vote/wait-status")
+def wait_status(request: Request, code: str = "", db: Session = Depends(get_db)):
+    """Leichter Status-Abruf fürs Wartezimmer (Live-/Wahlbüro-Modus): Hintergrund-Polling statt Meta-Refresh,
+    wie `/sga/wait-status` bei der SGA-Punktewahl."""
+    blocked = _check_rate(request)
+    if blocked:
+        return blocked
+    try:
+        c = lookup_code(db, code)
+    except VoteError:
+        code_limiter.fail(client_ip(request))
+        return JSONResponse({"error": "notfound"}, status_code=400, headers={"Cache-Control": "no-store"})
+    election = db.get(Election, c.election_id)
+    return JSONResponse({"status": election_status(election)}, headers={"Cache-Control": "no-store"})
 
 
 def _open_ballot(request, db, raw_code, prefill=None, error=None):

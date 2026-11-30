@@ -1,0 +1,77 @@
+{% extends "admin_base.html" %}
+{% from "_info.html" import info %}
+{% block title %}Wahl erstellen{% endblock %}
+{% block mainclass %}narrow{% endblock %}
+{% block content %}
+<section class="card wizard-step">
+  <p class="muted small">Schritt 3 von 3</p>
+  <h1>Wahldetails{% if kind != 'sga' %} &amp; Kandidat/innen{% endif %}</h1>
+  <form method="post" action="{{ '/admin/elections/sga' if kind == 'sga' else '/admin/elections' }}"
+        enctype="multipart/form-data">
+    <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
+    <input type="hidden" name="token_mode" value="{{ token_mode }}">
+    <label for="name">Name der Wahl</label>
+    <input id="name" name="name" placeholder="{{ 'SGA-Wahl 2026' if kind == 'sga' else 'Schulsprecherwahl 2026' }}" maxlength="40" required>
+
+    {% if kind == 'sga' %}
+    <label for="points_start">Startpunktzahl (Platz 1)</label>
+    <input id="points_start" name="points_start" type="number" min="2" max="20" value="6" required>
+    <p class="muted small">Platz 1 bekommt diese Punktzahl, jeder weitere Platz einen weniger (mindestens 1 Punkt).
+      Bei 4 Kandidat/innen und Startpunktzahl 6 also 6, 5, 4, 3.</p>
+    {% endif %}
+
+    {% if token_mode != 'live' %}
+    <div class="grid2">
+      <div><label for="start_at">Start</label><input id="start_at" name="start_at" type="datetime-local" value="{{ start }}" required></div>
+      <div><label for="end_at">Ende</label><input id="end_at" name="end_at" type="datetime-local" value="{{ end }}" required></div>
+    </div>
+    {% else %}
+    <p class="muted small">Kein Zeitfenster nötig: Im Live-Modus startet die Wahl erst beim Klick auf „Wahl starten“
+      am Beamer.</p>
+    {% endif %}
+
+    {% if kind != 'sga' %}
+    <label for="departments">Abteilungen (eine pro Zeile, optional)</label>
+    <textarea id="departments" name="departments" rows="4">Elektrotechnik
+Mechatronik
+Maschinenbau</textarea>
+    <p class="muted small">Leer lassen, wenn es für diese Wahl keine Abteilungen gibt (z. B. eine Personengruppe
+      ohne Abteilungszuordnung) - es gibt dann nur den einen Wahlgang.</p>
+
+    {% if token_mode == 'envelope' %}
+    <label class="check"><input type="checkbox" name="source" value="manual">
+      Ergebnisse einer bereits (analog) durchgeführten Wahl nachtragen – ohne Stimmcodes</label>
+    <p class="muted small">Start und Ende dürfen dann in der Vergangenheit liegen. Es werden keine Codes erzeugt;
+      die Endergebnisse trägst du danach im Reiter „Ergebnisse eintragen“ direkt ein.</p>
+    {% endif %}
+
+    <label>Wie sollen die Codes verteilt werden?</label>
+    <label class="mode"><input type="radio" name="code_mode" value="department" checked>
+      <span><strong>Pro Abteilung</strong> (empfohlen)<br><span class="muted small">Codes gehören nur zu einer
+        Abteilung. Es ist nicht erkennbar, aus welcher Klasse eine Stimme kommt – datensparsam.</span></span></label>
+    <label class="mode"><input type="radio" name="code_mode" value="class">
+      <span><strong>Pro Klasse</strong><br><span class="muted small">Beim Erzeugen gibst du die Klasse an. Das
+        Dashboard zeigt dann auch die Beteiligung je Klasse.</span></span></label>
+
+    <label class="check"><input type="checkbox" name="show_class" value="1" checked>
+      Klasse bei Kandidat/innen anzeigen</label>
+    <p class="muted small">Ausschalten, wenn die Kandidat/innen keiner Schulklasse angehören (z. B. Lehrkräfte).</p>
+
+    <label class="check"><input type="checkbox" name="standard_races" value="1" checked>
+      Standard-Wahlgänge anlegen</label>
+    {% set wahlgang_info %}Ein Wahlgang ist eine einzelne Abstimmung auf dem Stimmzettel (z. B. „Wer wird Schulsprecher/in“).
+      „Standard-Wahlgänge“ legt automatisch zwei Arten davon an: einen gemeinsamen für alle („Schulsprecher/in“)
+      sowie - wenn oben Abteilungen eingetragen sind - je einen weiteren pro Abteilung („Abteilungssprecher/in“).
+      Ohne eingetragene Abteilungen gibt es nur den einen.{% endset %}
+    {{ info(wahlgang_info) }}
+
+    <label for="import_file">Kandidat/innen aus einer Export-Datei übernehmen (optional)</label>
+    <input id="import_file" name="import_file" type="file" accept="application/json,.json">
+    <p class="muted small">Die Datei stammt aus einer früheren Wahl („Kandidat/innen exportieren“). Abteilungen aus
+      der Datei, die oben fehlen, werden ergänzt.</p>
+    {% endif %}
+
+    <button class="btn primary big" type="submit">Wahl erstellen</button>
+  </form>
+</section>
+{% endblock %}

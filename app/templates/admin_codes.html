@@ -6,7 +6,11 @@
 {% if status != 'ended' %}
 <section class="card">
   <h2>Codes erzeugen</h2>
-  <form method="post" action="/admin/elections/{{ e.id }}/codes" target="_blank" data-reload-after="1500">
+  {% if e.token_mode in ('live', 'desk') %}
+  <p class="muted small">{{ 'Live' if e.token_mode == 'live' else 'Wahlbüro' }}-Modus: Es entsteht kein PDF - weiter
+    geht's direkt zur Beamer-/Tablet-Anzeige, die nacheinander je einen QR-Code zeigt.</p>
+  {% endif %}
+  <form method="post" action="/admin/elections/{{ e.id }}/codes"{% if e.token_mode not in ('live', 'desk') %} target="_blank" data-reload-after="1500"{% endif %}>
     <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
     <div class="{{ 'grid3' if e.code_mode == 'class' else 'grid2' }}">
       <div><label for="department_id">Abteilung</label>
@@ -16,14 +20,17 @@
     </div>
     <p class="muted small">Adresse im QR-Code: <strong>{{ qr_url }}</strong>
       {% if is_admin %}· <a href="/admin/settings">ändern</a>{% else %}· (kann nur ein Administrator ändern){% endif %}.
-      Sie muss genau die sein, unter der die Schüler/innen die Wahl erreichen. Danach öffnet sich ein druckfertiges PDF (24 Zettel pro A4-Seite).</p>
-    <button class="btn primary">Codes erzeugen &amp; PDF öffnen</button>
+      Sie muss genau die sein, unter der die Schüler/innen die Wahl erreichen.
+      {% if e.token_mode not in ('live', 'desk') %}Danach öffnet sich ein druckfertiges PDF (24 Zettel pro A4-Seite).{% endif %}</p>
+    <button class="btn primary">{{ 'Codes erzeugen & zum Beamer/Tablet' if e.token_mode in ('live', 'desk') else 'Codes erzeugen & PDF öffnen' }}</button>
   </form>
+  {% if e.token_mode in ('live', 'desk') %}<p><a class="btn" href="/admin/elections/{{ e.id }}/beamer">📺 Zur Beamer-/Tablet-Anzeige</a></p>{% endif %}
 </section>
 {% endif %}
 
 <section class="card">
   <h2>Übersicht</h2>
+  {% if scanned is not none %}<p>Bereits ausgegeben (eingescannt): <strong>{{ scanned }}</strong> von {{ part.total }}.</p>{% endif %}
   <table class="plain">
     <tr><th>{{ 'Abteilung / Klasse' if e.code_mode == 'class' else 'Abteilung' }}</th><th class="num">Erzeugt</th><th class="num">Verwendet</th><th class="num">Offen</th><th></th></tr>
     {% for d in part.departments %}
