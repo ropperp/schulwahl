@@ -1,13 +1,14 @@
 {% extends "base.html" %}
 {% block title %}Bitte warten{% endblock %}
 {% block mainclass %}narrow{% endblock %}
-{% block head %}<meta http-equiv="refresh" content="3">{% endblock %}
+{% block head %}<script src="/static/sga_wait.js" defer></script>{% endblock %}
 {% block content %}
-<section class="card center">
+<section id="wait-root" class="card center" data-token="{{ token }}">
   <div class="bigicon">⏳</div>
   <h1>Bitte warten</h1>
   <p>{{ election.name }} - die Wahlleitung hat die Wahl noch nicht gestartet.</p>
-  <p class="muted small">Dein Zugang ist bereits erfasst ({{ part.scanned }} / {{ part.total }}). Diese Seite
-    aktualisiert sich von selbst, sobald die Wahlleitung startet - bitte offen lassen.</p>
+  <p class="muted small">Dein Zugang ist bereits erfasst (<span id="wait-scanned">{{ part.scanned }}</span> /
+    <span id="wait-total">{{ part.total }}</span>). Diese Seite geht automatisch weiter, sobald die Wahlleitung
+    startet - bitte offen lassen.</p>
 </section>
 {% endblock %}

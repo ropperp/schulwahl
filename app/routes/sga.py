@@ -8,7 +8,7 @@ import binascii
 from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -66,7 +66,8 @@ def _enter_with_token(request: Request, db: Session, raw: str, *, prefill: str =
         return _error(request, VoteError("Die Wahl ist beendet.", "closed"))
     claim_token(db, tok)
     if status == "planned":
-        return render(request, "sga_wait.html", election=election, part=token_participation(db, election))
+        return render(request, "sga_wait.html", election=election, part=token_participation(db, election),
+                      token=tok.token)
     race = token_ballot(db, election)
     return render(request, "sga_ballot.html", election=election, race=race, token=tok.token, error=None,
                   prefill={}, options=points_multiset(race.points_start, len(race.candidates)))
@@ -76,6 +77,30 @@ def _enter_with_token(request: Request, db: Session, raw: str, *, prefill: str =
 def token_entry(request: Request, token: str, db: Session = Depends(get_db)):
     """Ziel des QR-Codes am Beamer: direkter Scan-Link mit dem Camera-erkannten Token."""
     return _enter_with_token(request, db, token)
+
+
+@router.get("/sga/wait-status")
+def wait_status(request: Request, token: str = "", db: Session = Depends(get_db)):
+    """Leichter Status-Abruf fürs Wartezimmer: Hintergrund-Polling statt sichtbarem Meta-Refresh.
+
+    Liefert nur, ob die Wahl noch `planned` ist (und die Beteiligungszahlen, die ohnehin schon öffentlich auf der
+    Seite stehen) - keine neuen Daten, nur ohne die alle paar Sekunden flackernde Ganzseiten-Aktualisierung.
+
+    WICHTIG - Routenreihenfolge: muss vor `/sga/{election_id}` registriert sein, sonst matcht FastAPI
+    "wait-status" als `election_id` (siehe CLAUDE.md, gleiche Falle wie bei `/admin/elections/new-sga`).
+    """
+    blocked = _check_rate(request)
+    if blocked:
+        return blocked
+    try:
+        tok = lookup_token(db, token)
+    except VoteError:
+        token_limiter.fail(client_ip(request))
+        return JSONResponse({"error": "notfound"}, status_code=400, headers={"Cache-Control": "no-store"})
+    election = db.get(Election, tok.election_id)
+    part = token_participation(db, election)
+    return JSONResponse({"status": election_status(election), "scanned": part["scanned"], "total": part["total"]},
+                        headers={"Cache-Control": "no-store"})
 
 
 @router.get("/sga/{election_id}")
@@ -298,6 +323,30 @@ def beamer(request: Request, election_id: int, list_mode: int = 0, db: Session =
     return render(request, "admin_beamer.html", e=e, status=election_status(e), list_mode=bool(list_mode),
                   next_token=next_unclaimed_token(db, e), rest=unclaimed_tokens(db, e) if list_mode else [],
                   part=token_participation(db, e), entry_url=f"{app_settings.public_url(request)}/sga/{e.id}")
+
+
+@router.get("/admin/elections/{election_id}/beamer-status.json")
+def beamer_status(request: Request, election_id: int, list_mode: int = 0, db: Session = Depends(get_db),
+                  _=Depends(require_staff)):
+    """Leichter Status-Abruf für den Beamer: Hintergrund-Polling statt sichtbarem Meta-Refresh.
+
+    Der Beamer lädt damit nur noch die Stellen neu, die sich tatsächlich geändert haben (nächster Code, Zähler,
+    Restliste); ein echtes `location.reload()` passiert client-seitig nur bei einem Phasenwechsel (z. B.
+    `planned` -> `running`), nicht bei jedem Abruf.
+    """
+    e = get_election(db, election_id)
+    tok = next_unclaimed_token(db, e)
+    part = token_participation(db, e)
+    data = {
+        "status": election_status(e),
+        "next_token_id": tok.id if tok else None,
+        "next_token": f"{tok.token[:3]} {tok.token[3:]}" if tok else None,
+        "scanned": part["scanned"], "used": part["used"], "total": part["total"],
+    }
+    if list_mode:
+        rest = unclaimed_tokens(db, e)
+        data["rest"] = [f"{t.token[:3]} {t.token[3:]}" for t in rest]
+    return JSONResponse(data, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/admin/elections/{election_id}/beamer-qr.svg")

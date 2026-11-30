@@ -254,6 +254,111 @@ def test_sga_election_results_are_not_public_by_default(db, sga_election):
     assert sga_election.results_public is False
 
 
+# ---------------------------------------------------------------- Hintergrund-Polling (statt Meta-Refresh)
+
+def test_wait_status_reports_planned_then_running(client, db):
+    e = Election(name="SGA Status", start_at=utcnow() + timedelta(days=1), end_at=utcnow() + timedelta(days=2),
+                kind="sga", token_mode="live")
+    db.add(e)
+    db.flush()
+    race = Race(election_id=e.id, title="SGA", voting_mode="points", points_start=6, position=0)
+    e.races.append(race)
+    db.flush()
+    race.candidates = [Candidate(name=n) for n in ["X", "Y"]]
+    db.commit()
+    tok = make_tokens(db, e, 2)[0]
+    client.get(f"/t/{tok}")  # ausgegeben, zählt in "scanned"
+
+    r = client.get(f"/sga/wait-status?token={tok}")
+    assert r.status_code == 200
+    body = r.json()
+    assert body == {"status": "planned", "scanned": 1, "total": 2}
+
+    e.start_at = utcnow()
+    db.commit()
+    r = client.get(f"/sga/wait-status?token={tok}")
+    assert r.json()["status"] == "running"
+
+
+def test_wait_status_rejects_unknown_token_and_rate_limits(client):
+    r = client.get("/sga/wait-status?token=ZZZZZZ")
+    assert r.status_code == 400 and r.json() == {"error": "notfound"}
+
+
+def test_wait_status_route_is_not_swallowed_by_sga_menu_route(client, db, sga_election):
+    """Regression: /sga/wait-status darf nicht als /sga/{election_id} mit election_id='wait-status' matchen
+    (dieselbe Routenreihenfolge-Falle wie bei /admin/elections/new-sga, siehe CLAUDE.md)."""
+    tok = make_tokens(db, sga_election, 1)[0]
+    r = client.get(f"/sga/wait-status?token={tok}")
+    assert r.status_code == 200 and "status" in r.json()
+
+
+def test_sga_wait_page_embeds_token_for_background_polling(client, db):
+    e = Election(name="SGA Wait Page", start_at=utcnow() + timedelta(days=1), end_at=utcnow() + timedelta(days=2),
+                kind="sga", token_mode="live")
+    db.add(e)
+    db.flush()
+    race = Race(election_id=e.id, title="SGA", voting_mode="points", points_start=6, position=0)
+    e.races.append(race)
+    db.flush()
+    race.candidates = [Candidate(name=n) for n in ["X", "Y"]]
+    db.commit()
+    tok = make_tokens(db, e, 1)[0]
+    r = client.get(f"/t/{tok}")
+    assert r.status_code == 200
+    assert f'data-token="{tok}"' in r.text
+    assert "sga_wait.js" in r.text
+    assert "http-equiv" not in r.text  # kein Meta-Refresh mehr
+
+
+def test_beamer_status_json_reflects_next_token_and_counts(client, db):
+    e = Election(name="SGA Beamer Status", start_at=utcnow() + timedelta(days=1), end_at=utcnow() + timedelta(days=2),
+                kind="sga", token_mode="live")
+    db.add(e)
+    db.flush()
+    race = Race(election_id=e.id, title="SGA", voting_mode="points", points_start=6, position=0)
+    e.races.append(race)
+    db.flush()
+    race.candidates = [Candidate(name=n) for n in ["X", "Y"]]
+    db.commit()
+    codes = make_tokens(db, e, 2)
+    client.get(f"/t/{codes[0]}")
+
+    admin_login(client)
+    r = client.get(f"/admin/elections/{e.id}/beamer-status.json")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["status"] == "planned"
+    assert body["scanned"] == 1 and body["total"] == 2
+    assert body["next_token"] == f"{codes[1][:3]} {codes[1][3:]}"
+
+    r = client.get(f"/admin/elections/{e.id}/beamer-status.json?list_mode=1")
+    assert r.json()["rest"] == [f"{codes[1][:3]} {codes[1][3:]}"]
+
+
+def test_beamer_status_json_requires_staff_login(client, db, sga_election):
+    r = client.get(f"/admin/elections/{sga_election.id}/beamer-status.json")
+    assert r.status_code == 303  # zur Anmeldung umgeleitet, kein offener Status-Endpunkt
+
+
+def test_beamer_page_has_no_meta_refresh_and_labels_both_qr_codes(client, db, sga_election):
+    admin_login(client)
+    r = client.get(f"/admin/elections/{sga_election.id}/beamer")
+    assert "http-equiv" not in r.text  # kein Meta-Refresh mehr, nur noch Hintergrund-Polling per JS
+    assert "sga_beamer.js" in r.text
+    assert "Das ist dein Code" in r.text  # großer, primärer QR klar beschriftet
+    assert "zur Wahlseite" in r.text  # kleiner Einstiegs-QR klar davon unterschieden
+
+
+# ---------------------------------------------------------------- In-Browser-Kamera-Scanner (Einstiegsseite)
+
+def test_sga_menu_offers_in_browser_camera_scanner(client, db, sga_election):
+    r = client.get(f"/sga/{sga_election.id}")
+    assert r.status_code == 200
+    assert "scan-btn" in r.text
+    assert "/static/jsqr.js" in r.text and "/static/sga_scan.js" in r.text
+
+
 class _FakeForm:
     """Minimale form-ähnliche Ersatzklasse für `cast_ranked_vote` außerhalb des Request-Zyklus."""
 
