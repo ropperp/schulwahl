@@ -56,7 +56,7 @@
 {% endif %}
 
 {% if results is not none %}
-{% if e.kind == 'sga' %}{{ points_results_block(results) }}{% else %}{{ results_block(results, e, csrf(request)) }}{% endif %}
+{% if e.kind == 'sga' %}{{ points_results_block(results, e, csrf(request)) }}{% else %}{{ results_block(results, e, csrf(request)) }}{% endif %}
 {% else %}
 <section class="card"><p class="muted">🔒 Die Ergebnisse werden erst angezeigt, wenn die Wahl beendet ist{% if status == 'planned' %} (sie hat noch nicht begonnen){% endif %}.</p></section>
 {% endif %}

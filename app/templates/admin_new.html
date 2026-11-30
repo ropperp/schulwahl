@@ -1,4 +1,5 @@
 {% extends "admin_base.html" %}
+{% from "_info.html" import info %}
 {% block title %}Neue Wahl{% endblock %}
 {% block mainclass %}narrow{% endblock %}
 {% block content %}
@@ -14,10 +15,13 @@
       <div><label for="start_at">Start</label><input id="start_at" name="start_at" type="datetime-local" value="{{ start }}" required></div>
       <div><label for="end_at">Ende</label><input id="end_at" name="end_at" type="datetime-local" value="{{ end }}" required></div>
     </div>
-    <label for="departments">Abteilungen (eine pro Zeile)</label>
-    <textarea id="departments" name="departments" rows="4" required>Elektrotechnik
+    <label for="departments">Abteilungen (eine pro Zeile, optional)</label>
+    <textarea id="departments" name="departments" rows="4">Elektrotechnik
 Mechatronik
 Maschinenbau</textarea>
+    <p class="muted small">Leer lassen, wenn es für diese Wahl keine Abteilungen gibt (z. B. eine Personengruppe
+      ohne Abteilungszuordnung) - es gibt dann nur den einen Wahlgang, die Codes/Klassen werden ohne
+      Abteilungsauswahl verteilt.</p>
     <label class="check"><input type="checkbox" name="source" value="manual">
       Ergebnisse einer bereits (analog) durchgeführten Wahl nachtragen – ohne Stimmcodes</label>
     <p class="muted small">Start und Ende dürfen dann in der Vergangenheit liegen. Es werden keine Codes erzeugt; die Endergebnisse trägst du
@@ -28,7 +32,12 @@ Maschinenbau</textarea>
     <label class="mode"><input type="radio" name="code_mode" value="class">
       <span><strong>Pro Klasse</strong><br><span class="muted small">Beim Erzeugen gibst du die Klasse an (z. B. 5AHD, 22 Codes). Das Dashboard zeigt dann auch die Beteiligung je Klasse.</span></span></label>
     <label class="check"><input type="checkbox" name="standard_races" value="1" checked>
-      Standard-Wahlgänge anlegen (Schulsprecher/in für alle + Abteilungssprecher/in je Abteilung)</label>
+      Standard-Wahlgänge anlegen</label>
+    {% set wahlgang_info %}Ein Wahlgang ist eine einzelne Abstimmung auf dem Stimmzettel (z. B. „Wer wird Schulsprecher/in“).
+      „Standard-Wahlgänge“ legt automatisch zwei Arten davon an: einen gemeinsamen für alle („Schulsprecher/in“)
+      sowie - wenn oben Abteilungen eingetragen sind - je einen weiteren pro Abteilung („Abteilungssprecher/in“).
+      Ohne eingetragene Abteilungen gibt es nur den einen.{% endset %}
+    {{ info(wahlgang_info) }}
     <label for="import_file">Kandidat/innen aus einer Export-Datei übernehmen (optional)</label>
     <input id="import_file" name="import_file" type="file" accept="application/json,.json">
     <p class="muted small">Die Datei stammt aus einer früheren Wahl („Kandidat/innen exportieren“). Abteilungen aus der Datei, die oben fehlen, werden ergänzt.</p>

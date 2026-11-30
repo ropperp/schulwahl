@@ -13,10 +13,14 @@ Schul-Server – keine Cloud, keine fremde Firma sieht die Daten.
 - **Wahlleitung** (Backoffice unter `/admin`) legt Kandidat/innen an, druckt Code-Zettel mit QR-Code, startet und
   beendet die Wahl, sieht die Beteiligung live und erstellt nach Wahlende Ergebnis, Protokoll-PDF und CSV.
 - Bei einem Gleichstand oder zu vielen Kandidat/innen schlägt die App eine **Stichwahl** vor; entschieden wird aber
-  immer von Menschen, nie automatisch.
+  immer von Menschen, nie automatisch - alternativ kann die Wahlleitung einen Gleichstand auch direkt per **Los/Münze**
+  eintragen.
+- Standardwahlen funktionieren auch **ohne eigene Abteilungen** (z. B. für eine Personengruppe ohne
+  Abteilungszuordnung) und können das "Klasse"-Feld bei Kandidat/innen ein- oder ausblenden.
 - **SGA-Punktewahl** (eigener Wahltyp für die Lehrervertreter/innen-Wahl): Lehrkräfte vergeben per Dropdown an jede/n
-  Kandidat/in eine Punktzahl, mit Einmal-Zugängen statt Codes - live am Beamer (ein QR nach dem anderen, plus fester
-  Einstiegslink mit Code-Eingabe für alle ohne Kamera) oder als Kuvert-Zettel über den Tag verteilt.
+  Kandidat/in eine Punktzahl, mit Einmal-Zugängen statt Codes - live am Beamer (ein QR nach dem anderen, im Browser per
+  Kamera-Scanner eingelöst, plus fester Einstiegslink mit Code-Eingabe für alle ohne Kamera), im Wahlbüro per Tablet
+  ohne Warteraum, oder als Kuvert-Zettel über den Tag verteilt.
 - **Export/Import ganzer Wahlen** (ZIP mit Prüfsumme): beendete Wahlen für einen Server-Umzug sichern und auf einem
   anderen Server wieder einspielen - ohne Codes/Tokens, ohne Benutzerkonten.
 

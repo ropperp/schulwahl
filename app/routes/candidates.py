@@ -41,6 +41,16 @@ def candidates_page(request: Request, election_id: int, db: Session = Depends(ge
     return render(request, "admin_candidates.html", e=e, races=races, status=status, editable=editable, tab="candidates")
 
 
+@router.post("/elections/{election_id}/show-class")
+def set_show_class(request: Request, election_id: int, form=Depends(staff_form), db: Session = Depends(get_db)):
+    """Schaltet das freie "Klasse"-Feld bei Kandidat/innen ein/aus (z. B. aus für eine Personengruppe ohne Klasse)."""
+    e = get_election(db, election_id)
+    e.show_class = str(form.get("show_class", "")) == "1"
+    audit(db, request, "show_class_changed", f"{e.name}: {'an' if e.show_class else 'aus'}")
+    db.commit()
+    return back_to(e)
+
+
 @router.post("/elections/{election_id}/races")
 def add_race(request: Request, election_id: int, form=Depends(staff_form), db: Session = Depends(get_db)):
     """Legt einen Wahlgang an (für alle oder eine Abteilung); nur vor Wahlbeginn."""

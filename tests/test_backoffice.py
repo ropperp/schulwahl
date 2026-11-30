@@ -105,6 +105,51 @@ def test_candidates_locked_after_start(client, db, election):
     assert client.get(f"/admin/elections/{election.id}/candidates").status_code == 200
 
 
+def test_show_class_toggle_hides_and_shows_klasse_field(client, db, election):
+    """Election.show_class: an/aus-Schalter für das freie "Klasse"-Feld bei Kandidat/innen (z. B. Lehrkräfte ohne Klasse)."""
+    planned(election, db)
+    token = admin_login(client)
+    r = client.get(f"/admin/elections/{election.id}/candidates")
+    assert 'name="info"' in r.text and "Klasse bei Kandidat/innen anzeigen" in r.text
+
+    r = client.post(f"/admin/elections/{election.id}/show-class", data={"csrf_token": token})
+    assert r.status_code == 303
+    db.expire_all()
+    from app.models import Election
+    assert db.get(Election, election.id).show_class is False
+
+    r = client.get(f"/admin/elections/{election.id}/candidates")
+    assert 'name="info"' not in r.text
+
+    r = client.post(f"/admin/elections/{election.id}/show-class", data={"csrf_token": token, "show_class": "1"})
+    assert r.status_code == 303
+    db.expire_all()
+    assert db.get(Election, election.id).show_class is True
+
+
+def test_sga_candidates_page_never_shows_klasse_field_even_if_flag_is_left_on(client, db, sga_election):
+    """Verteidigung in der Tiefe: SGA-Kandidat/innen haben strukturell keine Klasse, egal was `show_class` sagt
+    (z. B. bei Wahlen, die nicht über das Formular `create_sga` angelegt wurden)."""
+    sga_election.show_class = True
+    db.commit()
+    admin_login(client)
+    r = client.get(f"/admin/elections/{sga_election.id}/candidates")
+    assert 'name="info"' not in r.text
+    assert "Klasse bei Kandidat/innen anzeigen" not in r.text  # Schalter selbst nur bei Standardwahlen
+
+
+def test_new_sga_election_has_show_class_off_by_default(client, db):
+    token = admin_login(client)
+    r = client.post("/admin/elections/sga", data={
+        "csrf_token": token, "name": "SGA Show Class Test", "points_start": "6", "token_mode": "envelope",
+        "start_at": "2030-01-01T10:00", "end_at": "2030-01-01T18:00",
+    })
+    assert r.status_code == 303
+    from app.models import Election
+    e = db.scalar(select(Election).where(Election.name == "SGA Show Class Test"))
+    assert e.show_class is False
+
+
 def test_race_rename_move(client, db, election):
     planned(election, db)
     token = admin_login(client)

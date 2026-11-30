@@ -59,6 +59,9 @@ _NEW_COLUMNS = [
     ("races", "tiebreak_rule", "VARCHAR(30) NOT NULL DEFAULT ''"),
     ("votes", "points", "INTEGER"),
     ("pending_ballots", "points", "INTEGER"),
+    ("races", "tie_break_order", "VARCHAR(1000) NOT NULL DEFAULT ''"),
+    ("elections", "show_class", "BOOLEAN NOT NULL DEFAULT TRUE"),
+    ("departments", "is_general", "BOOLEAN NOT NULL DEFAULT FALSE"),
 ]
 
 

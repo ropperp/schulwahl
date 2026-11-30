@@ -24,13 +24,17 @@
     <label class="mode"><input type="radio" name="token_mode" value="envelope">
       <span><strong>Kuvert (über den Tag verteilt)</strong><br><span class="muted small">Druckfertige Zettel zum
         Ausschneiden, mit festem Start- und Endzeitpunkt wie bei einer normalen Wahl.</span></span></label>
+    <label class="mode"><input type="radio" name="token_mode" value="desk">
+      <span><strong>Wahlbüro (Tablet)</strong><br><span class="muted small">Lehrkräfte kommen einzeln nacheinander
+        herein (z. B. über 1,5 Stunden) - kein Warteraum, kein gemeinsamer Start. Ein Tablet zeigt am festen
+        Zeitraum laufend den nächsten Zugangs-QR-Code; es wird nichts ausgedruckt.</span></span></label>
 
     <div class="grid2">
       <div><label for="start_at">Start</label><input id="start_at" name="start_at" type="datetime-local" value="{{ start }}"></div>
       <div><label for="end_at">Ende</label><input id="end_at" name="end_at" type="datetime-local" value="{{ end }}"></div>
     </div>
-    <p class="muted small">(Zeitraum wird nur im Kuvert-Modus verwendet; im Live-Modus startet die Wahl erst beim
-      Klick auf „Wahl starten“ am Beamer.)</p>
+    <p class="muted small">(Zeitraum wird nur im Kuvert- und im Wahlbüro-Modus verwendet; im Live-Modus startet die
+      Wahl erst beim Klick auf „Wahl starten“ am Beamer.)</p>
     <button class="btn primary big" type="submit">SGA-Wahl anlegen</button>
   </form>
 </section>

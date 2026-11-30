@@ -468,3 +468,54 @@ def test_only_ended_elections_can_be_exported(client, db, election):
     admin_login(client)
     r = client.get("/admin/elections/export")
     assert election.name not in r.text
+
+
+# ---------------------------------------------------------------- Dritter Zugangsmodus: Wahlbüro-Tablet ("desk")
+
+def test_desk_mode_uses_real_schedule_like_envelope(client, db):
+    """Wahlbüro-Modus: echtes Start/Ende wie Kuvert, kein Lobby-Platzhalter in der Zukunft."""
+    admin_login(client)
+    token = csrf(client)
+    start = (utcnow() + timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M")
+    end = (utcnow() + timedelta(hours=1, minutes=30)).strftime("%Y-%m-%dT%H:%M")
+    r = client.post("/admin/elections/sga", data={
+        "csrf_token": token, "name": "SGA Wahlbüro", "points_start": "6", "token_mode": "desk",
+        "start_at": start, "end_at": end,
+    })
+    assert r.status_code == 303
+    e = db.scalar(select(Election).where(Election.name == "SGA Wahlbüro"))
+    assert e.token_mode == "desk"
+    assert e.start_at < utcnow() + timedelta(hours=2)  # kein 10-Jahre-Lobby-Platzhalter
+
+
+def test_desk_mode_token_generation_redirects_to_beamer_not_pdf(client, db):
+    e = Election(name="SGA Büro Redirect", start_at=utcnow() - timedelta(minutes=5),
+                end_at=utcnow() + timedelta(hours=1), kind="sga", token_mode="desk")
+    db.add(e)
+    db.flush()
+    race = Race(election_id=e.id, title="SGA", voting_mode="points", points_start=6, position=0)
+    e.races.append(race)
+    db.flush()
+    race.candidates = [Candidate(name=n) for n in ["X", "Y"]]
+    db.commit()
+
+    admin_login(client)
+    r = client.post(f"/admin/elections/{e.id}/tokens", data={"csrf_token": csrf(client), "count": "5"})
+    assert r.status_code == 303 and r.headers["location"].endswith(f"/elections/{e.id}/beamer")
+
+
+def test_desk_mode_teacher_votes_immediately_without_wait_room(client, db):
+    """Kein Warteraum: Lehrkräfte kommen über die Zeit verteilt nacheinander und stimmen sofort ab."""
+    e = Election(name="SGA Büro Sofort", start_at=utcnow() - timedelta(minutes=1),
+                end_at=utcnow() + timedelta(hours=1, minutes=30), kind="sga", token_mode="desk")
+    db.add(e)
+    db.flush()
+    race = Race(election_id=e.id, title="SGA", voting_mode="points", points_start=6, position=0)
+    e.races.append(race)
+    db.flush()
+    race.candidates = [Candidate(name=n) for n in ["X", "Y"]]
+    db.commit()
+    tok = make_tokens(db, e, 1)[0]
+
+    r = client.get(f"/t/{tok}")
+    assert r.status_code == 200 and "SGA-Punktewahl" in r.text and "Bitte warten" not in r.text

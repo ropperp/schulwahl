@@ -50,6 +50,38 @@ def test_create_election_with_standard_races(client, db):
     assert db.scalar(select(func.count()).select_from(Candidate)) == 1
 
 
+def test_create_election_without_departments_uses_general_placeholder(client, db):
+    """Leeres Abteilungen-Feld: ein Platzhalter-"Allgemein" als Codes-Ziel, aber kein eigener Abteilungssprecher-Wahlgang."""
+    token = admin_login(client)
+    start = utcnow() + timedelta(days=1)
+    r = client.post("/admin/elections", data={
+        "csrf_token": token, "name": "Lehrerwahl ohne Abteilung", "start_at": input_local(start),
+        "end_at": input_local(start + timedelta(hours=8)), "standard_races": "1", "departments": ""})
+    assert r.status_code == 303
+    e = db.scalar(select(Election).where(Election.name == "Lehrerwahl ohne Abteilung"))
+    assert [d.name for d in e.departments] == ["Allgemein"]
+    assert e.departments[0].is_general is True
+    assert len(e.races) == 1  # nur der eine Wahlgang, kein Abteilungssprecher für den Platzhalter
+
+    r = client.get(f"/admin/elections/{e.id}/candidates")
+    assert "nur Allgemein" not in r.text  # Platzhalter taucht nicht als wählbare Abteilung für neue Wahlgänge auf
+
+    r = client.get(f"/admin/elections/{e.id}/codes")
+    assert "Allgemein" in r.text
+    dept_id = e.departments[0].id
+    r = client.post(f"/admin/elections/{e.id}/codes",
+                    data={"csrf_token": token, "department_id": str(dept_id), "count": "5"})
+    assert r.status_code == 303
+    assert db.scalar(select(func.count()).select_from(Code).where(Code.election_id == e.id)) == 5
+
+
+def test_info_dot_explains_standard_races(client):
+    """i-Punkt (ohne JavaScript, <details>) erklärt den Begriff "Standard-Wahlgänge"."""
+    admin_login(client)
+    r = client.get("/admin/elections/new")
+    assert 'class="infodot"' in r.text and "Ein Wahlgang ist eine einzelne Abstimmung" in r.text
+
+
 def test_invalid_time_window_rejected(client):
     token = admin_login(client)
     now = utcnow()
