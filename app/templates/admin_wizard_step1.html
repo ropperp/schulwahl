@@ -1,0 +1,20 @@
+{% extends "admin_base.html" %}
+{% block title %}Wahl erstellen{% endblock %}
+{% block mainclass %}narrow{% endblock %}
+{% block content %}
+<section class="card wizard-step">
+  <p class="muted small">Schritt 1 von 3</p>
+  <h1>Wahlmethode</h1>
+  <form method="post" action="/admin/elections/wizard/step2">
+    <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
+    <label class="mode"><input type="radio" name="kind" value="standard" checked>
+      <span><strong>Einzelstimme</strong><br><span class="muted small">Eine Stimme pro Wahlgang für eine/n
+        Kandidat/in - Schulsprecher/in, Abteilungssprecher/in oder eine andere Einzelwahl.</span></span></label>
+    <label class="mode"><input type="radio" name="kind" value="sga">
+      <span><strong>Punktesystem (SGA)</strong><br><span class="muted small">Jede Person vergibt per Dropdown an
+        alle Kandidat/innen eine Punktzahl - für die Wahl der Lehrervertreter/innen in den
+        Schulgemeinschaftsausschuss.</span></span></label>
+    <button class="btn primary big" type="submit">Weiter</button>
+  </form>
+</section>
+{% endblock %}

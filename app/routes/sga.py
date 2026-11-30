@@ -2,10 +2,15 @@
 
 Öffentlich (ohne Anmeldung): Token-Link scannen oder Code eingeben, Punkte per Dropdown vergeben, Zusammenfassung,
 Abschicken. Backoffice (nur mit Anmeldung): neue SGA-Wahl anlegen, Zugänge erzeugen, Beamer-Anzeige.
+
+Die Beamer-Routen (`beamer`, `beamer_status`, `beamer_qr`, `entry_qr`) bedienen seit dem Live-/Wahlbüro-Modus für
+Standardwahlen BEIDE `Election.kind`: bei `kind == "sga"` zeigen sie Tokens, sonst Codes (über dieselbe
+`SimpleNamespace`-Zwischenschicht, damit `admin_beamer.html` unverändert bleibt - siehe `_beamer_item()`).
 """
 import base64
 import binascii
 from datetime import timedelta
+from types import SimpleNamespace
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
@@ -15,12 +20,13 @@ from sqlalchemy.orm import Session
 from .. import election_io
 from .. import settings as app_settings
 from ..db import get_db
-from ..models import Election, Race, Token
+from ..models import Code, Election, Race, Token
 from ..pdfs import codes_pdf, privacy_statement_pdf, qr_svg
 from ..security import admin_form, audit, client_ip, require_admin, require_staff, staff_form, token_limiter
 from ..services import (VoteError, cast_ranked_vote, claim_token, election_status, generate_tokens, lookup_token,
-                        name_problem, next_unclaimed_token, parse_points, points_multiset, token_ballot,
-                        token_ballot_open, token_participation, unclaimed_tokens)
+                        name_problem, next_unclaimed_code, next_unclaimed_token, parse_points, participation,
+                        points_multiset, scanned_count, token_ballot, token_ballot_open, token_participation,
+                        unclaimed_codes, unclaimed_tokens)
 from ..timeutil import utcnow, parse_local, input_local
 from ..web import flash, render
 from .common import get_election, go
@@ -315,14 +321,42 @@ def tokens_download(election_id: int, request: Request, batch: str = "", unused:
                              "Cache-Control": "no-store"})
 
 
+def _beamer_item(obj, raw: str):
+    """Normalisiert Token/Code auf dieselbe Form, damit `admin_beamer.html` für beide Wahlarten unverändert
+    bleibt (das Attribut heißt dort `.token`, auch wenn es bei Standardwahlen eigentlich ein Code ist)."""
+    return SimpleNamespace(id=obj.id, token=raw) if obj else None
+
+
+def _beamer_part(db: Session, e: Election) -> dict:
+    """Beteiligung für die Beamer-Anzeige: Tokens bei SGA-Wahlen, sonst Codes (mit `scanned` = ausgegebene Codes,
+    analog zu `token_participation()["scanned"]`)."""
+    if e.kind == "sga":
+        return token_participation(db, e)
+    part = participation(db, e)
+    part["scanned"] = scanned_count(db, e)
+    return part
+
+
 @router.get("/admin/elections/{election_id}/beamer")
 def beamer(request: Request, election_id: int, list_mode: int = 0, db: Session = Depends(get_db),
           _=Depends(require_staff)):
-    """Vollbild-Anzeige für den Beamer: fester Eingangs-QR, Einzel-QR oder Restliste, Start/Beenden."""
+    """Vollbild-Anzeige für den Beamer: fester Eingangs-QR, Einzel-QR oder Restliste, Start/Beenden.
+
+    Gilt für SGA-Wahlen UND für Standardwahlen mit `token_mode` `"live"`/`"desk"` (zeigt dann Codes statt Tokens).
+    """
     e = get_election(db, election_id)
+    if e.kind == "sga":
+        nxt, rest = next_unclaimed_token(db, e), (unclaimed_tokens(db, e) if list_mode else [])
+        raw_of = lambda o: o.token
+        entry_url = f"{app_settings.public_url(request)}/sga/{e.id}"
+    else:
+        nxt, rest = next_unclaimed_code(db, e), (unclaimed_codes(db, e) if list_mode else [])
+        raw_of = lambda o: o.code
+        entry_url = app_settings.public_url(request)
     return render(request, "admin_beamer.html", e=e, status=election_status(e), list_mode=bool(list_mode),
-                  next_token=next_unclaimed_token(db, e), rest=unclaimed_tokens(db, e) if list_mode else [],
-                  part=token_participation(db, e), entry_url=f"{app_settings.public_url(request)}/sga/{e.id}")
+                  next_token=_beamer_item(nxt, raw_of(nxt) if nxt else ""),
+                  rest=[_beamer_item(r, raw_of(r)) for r in rest],
+                  part=_beamer_part(db, e), entry_url=entry_url)
 
 
 @router.get("/admin/elections/{election_id}/beamer-status.json")
@@ -335,36 +369,48 @@ def beamer_status(request: Request, election_id: int, list_mode: int = 0, db: Se
     `planned` -> `running`), nicht bei jedem Abruf.
     """
     e = get_election(db, election_id)
-    tok = next_unclaimed_token(db, e)
-    part = token_participation(db, e)
+    if e.kind == "sga":
+        nxt = next_unclaimed_token(db, e)
+        raw = nxt.token if nxt else None
+    else:
+        nxt = next_unclaimed_code(db, e)
+        raw = nxt.code if nxt else None
+    part = _beamer_part(db, e)
     data = {
         "status": election_status(e),
-        "next_token_id": tok.id if tok else None,
-        "next_token": f"{tok.token[:3]} {tok.token[3:]}" if tok else None,
+        "next_token_id": nxt.id if nxt else None,
+        "next_token": f"{raw[:3]} {raw[3:]}" if raw else None,
         "scanned": part["scanned"], "used": part["used"], "total": part["total"],
     }
     if list_mode:
-        rest = unclaimed_tokens(db, e)
-        data["rest"] = [f"{t.token[:3]} {t.token[3:]}" for t in rest]
+        rest_raw = [r.token for r in unclaimed_tokens(db, e)] if e.kind == "sga" else [r.code for r in unclaimed_codes(db, e)]
+        data["rest"] = [f"{r[:3]} {r[3:]}" for r in rest_raw]
     return JSONResponse(data, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/admin/elections/{election_id}/beamer-qr.svg")
 def beamer_qr(election_id: int, request: Request, db: Session = Depends(get_db), _=Depends(require_staff)):
-    """QR-Code des aktuell nächsten, noch nicht ausgegebenen Tokens (ändert sich mit jedem Scan)."""
+    """QR-Code des aktuell nächsten, noch nicht ausgegebenen Tokens/Codes (ändert sich mit jedem Scan)."""
     e = get_election(db, election_id)
-    tok = next_unclaimed_token(db, e)
-    if tok is None:
+    if e.kind == "sga":
+        nxt = next_unclaimed_token(db, e)
+        path = f"/t/{nxt.token}" if nxt else None
+    else:
+        nxt = next_unclaimed_code(db, e)
+        path = f"/c/{nxt.code}" if nxt else None
+    if path is None:
         raise HTTPException(404, "Kein offener Zugang mehr")
-    svg = qr_svg(f"{app_settings.public_url(request)}/t/{tok.token}")
+    svg = qr_svg(f"{app_settings.public_url(request)}{path}")
     return Response(svg, media_type="image/svg+xml", headers={"Cache-Control": "no-store"})
 
 
 @router.get("/admin/elections/{election_id}/sga-entry-qr.svg")
-def sga_entry_qr(election_id: int, request: Request, db: Session = Depends(get_db), _=Depends(require_staff)):
-    """Fester Einstiegs-QR (ändert sich nicht, anders als `beamer_qr`): Menüseite mit Scannen/Code-Eingabe."""
+def entry_qr(election_id: int, request: Request, db: Session = Depends(get_db), _=Depends(require_staff)):
+    """Fester Einstiegs-QR (ändert sich nicht, anders als `beamer_qr`): bei SGA-Wahlen die Menüseite mit
+    Scannen/Code-Eingabe, sonst einfach die Startseite."""
     e = get_election(db, election_id)
-    svg = qr_svg(f"{app_settings.public_url(request)}/sga/{e.id}")
+    path = f"/sga/{e.id}" if e.kind == "sga" else "/"
+    svg = qr_svg(f"{app_settings.public_url(request)}{path}")
     return Response(svg, media_type="image/svg+xml", headers={"Cache-Control": "no-store"})
 
 

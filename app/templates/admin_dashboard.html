@@ -1,7 +1,7 @@
 {% extends "admin_base.html" %}
 {% from "_results.html" import results_block, points_results_block, participation_block %}
 {% block title %}Dashboard · {{ e.name }}{% endblock %}
-{% block head %}{% if status == 'running' %}<meta http-equiv="refresh" content="10">{% endif %}{% endblock %}
+{% block head %}{% if status in ('planned', 'running') %}<meta http-equiv="refresh" content="10">{% endif %}{% endblock %}
 {% block content %}
 {% include "_election_nav.html" %}
 <section class="card">

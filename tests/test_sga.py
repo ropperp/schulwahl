@@ -348,6 +348,7 @@ def test_beamer_page_has_no_meta_refresh_and_labels_both_qr_codes(client, db, sg
     assert "sga_beamer.js" in r.text
     assert "Das ist dein Code" in r.text  # großer, primärer QR klar beschriftet
     assert "zur Wahlseite" in r.text  # kleiner Einstiegs-QR klar davon unterschieden
+    assert 'id="wakelock-btn"' in r.text  # Schalter "Bildschirm wach halten" (nur per JS eingeblendet)
 
 
 # ---------------------------------------------------------------- In-Browser-Kamera-Scanner (Einstiegsseite)
@@ -357,6 +358,15 @@ def test_sga_menu_offers_in_browser_camera_scanner(client, db, sga_election):
     assert r.status_code == 200
     assert "scan-btn" in r.text
     assert "/static/jsqr.js" in r.text and "/static/sga_scan.js" in r.text
+
+
+def test_overview_page_links_to_tokens_not_department_codes(client, db, sga_election):
+    """Regression: die Übersichtsseite zeigte fälschlich den Abteilungs-Codes-Button statt Zugänge/Beamer."""
+    admin_login(client)
+    r = client.get(f"/admin/elections/{sga_election.id}")
+    assert f'href="/admin/elections/{sga_election.id}/tokens"' in r.text
+    assert f'href="/admin/elections/{sga_election.id}/codes"' not in r.text
+    assert "Zugängen" in r.text  # Beteiligungs-Satz nennt Zugänge, nicht Codes
 
 
 class _FakeForm:

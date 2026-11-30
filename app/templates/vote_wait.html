@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Bitte warten{% endblock %}
+{% block mainclass %}narrow{% endblock %}
+{% block head %}<script src="/static/vote_wait.js" defer></script>{% endblock %}
+{% block content %}
+<section id="wait-root" class="card center" data-code="{{ code }}">
+  <div class="bigicon">⏳</div>
+  <h1>Bitte warten</h1>
+  <p>{{ election.name }} - die Wahl beginnt um <strong>{{ election.start_at|local }}</strong>.</p>
+  <p class="muted small">Dein Code ist bereits erfasst. Diese Seite geht automatisch weiter, sobald die Wahl
+    beginnt - bitte offen lassen.</p>
+</section>
+{% endblock %}
