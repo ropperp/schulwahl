@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}SGA-Wahl{% endblock %}
+{% block mainclass %}narrow{% endblock %}
+{% block head %}
+<script src="/static/jsqr.js" defer></script>
+<script src="/static/sga_scan.js" defer></script>
+{% endblock %}
+{% block content %}
+<div class="hero"><h1>{{ election.name if election else "SGA-Wahl" }}</h1></div>
+<section id="sga-scan-root" class="card">
+  {% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
+
+  <div id="scan-start">
+    <button type="button" id="scan-btn" class="btn primary big">📷 Code scannen</button>
+    <p class="muted small">Zeigt am Beamer vorne den großen QR-Code? Button antippen, Kamera erlauben und den
+      Bildschirm anvisieren - die Kamera bleibt an, bis ein gültiger Code erkannt wird.</p>
+  </div>
+
+  <div id="scan-area" class="scan-area" hidden>
+    <video id="scan-video" playsinline muted></video>
+    <p id="scan-status" class="muted small" role="status"></p>
+    <button type="button" id="scan-cancel" class="btn">Abbrechen</button>
+  </div>
+
+  <h2>Oder: Code eingeben</h2>
+  <p class="muted small">Falls Kamera-Zugriff nicht möglich ist: Sobald dein Code am Bildschirm in Klartext steht,
+    hier eingeben.</p>
+  <form method="post" action="/sga/enter" autocomplete="off">
+    <label for="code">Zugangscode</label>
+    <input id="code" name="code" class="codeinput" value="{{ code }}" maxlength="12"
+           autocapitalize="characters" autocorrect="off" spellcheck="false" required autofocus>
+    <button class="btn primary big" type="submit">Weiter</button>
+  </form>
+</section>
+{% endblock %}

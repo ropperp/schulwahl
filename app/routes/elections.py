@@ -15,7 +15,7 @@ from ..models import Candidate, Department, Election, Image, Race, User, Vote
 from ..pdfs import official_protocol_pdf, protocol_pdf
 from ..security import admin_form, audit, require_staff, staff_form
 from ..services import (STATUS_LABEL, compute_results, delete_election, election_status, name_problem, participation,
-                        set_manual_results, short_name)
+                        set_manual_results, short_name, token_participation)
 from ..timeutil import parse_local, utcnow
 from ..web import flash, render
 from .common import (get_election, go, not_found, read_import_file, store_image)
@@ -105,8 +105,14 @@ def detail(request: Request, election_id: int, db: Session = Depends(get_db), _=
         select(Race).where(Race.election_id == e.id).options(selectinload(Race.candidates))
         .order_by(Race.position, Race.id)
     ).all()
-    part = participation(db, e)
-    if e.source == "manual":
+    part = token_participation(db, e) if e.kind == "sga" else participation(db, e)
+    if e.kind == "sga":
+        checks = [
+            ("Wahlgang angelegt", bool(races)),
+            ("Kandidat/innen eingetragen", bool(races) and all(r.candidates for r in races)),
+            ("Zugänge erzeugt", part["total"] > 0),
+        ]
+    elif e.source == "manual":
         has_votes = bool(races) and db.scalar(
             select(func.count()).select_from(Vote).where(Vote.race_id.in_([r.id for r in races]))) > 0
         checks = [
@@ -236,7 +242,8 @@ def publish(request: Request, election_id: int, form=Depends(staff_form), db: Se
     if election_status(e) != "ended":
         flash(request, "Das Ergebnis kann erst nach Ende der Wahl veröffentlicht werden.", "error")
     elif not e.results_public and db.scalar(
-            select(func.count()).select_from(Race).where(Race.election_id == e.id, Race.runoff_decision == "")):
+            select(func.count()).select_from(Race)
+            .where(Race.election_id == e.id, Race.runoff_decision == "", Race.voting_mode != "points")):
         flash(request, "Bitte zuerst bei jedem Wahlgang entscheiden, ob eine Stichwahl durchgeführt wird. "
                        "Erst danach kann das Ergebnis veröffentlicht werden.", "error")
     else:
@@ -365,8 +372,9 @@ def dashboard(request: Request, election_id: int, db: Session = Depends(get_db),
     e = get_election(db, election_id)
     status = election_status(e)
     results = compute_results(db, e) if status == "ended" else None
-    combined = runoff_candidates(results) if results else []
-    return render(request, "admin_dashboard.html", e=e, status=status, part=participation(db, e), results=results,
+    combined = runoff_candidates(results) if results and e.kind != "sga" else []
+    part = token_participation(db, e) if e.kind == "sga" else participation(db, e)
+    return render(request, "admin_dashboard.html", e=e, status=status, part=part, results=results,
                   combined=combined, combined_depts=[d.name for d in runoff_departments(e, combined)] if combined else [],
                   tab="dashboard")
 
@@ -395,11 +403,18 @@ def results_csv(request: Request, election_id: int, db: Session = Depends(get_db
         return early
     out = io.StringIO()
     w = csv.writer(out, delimiter=";")
-    w.writerow(["Wahlgang", "Abteilung", "Kandidat/in", "Stimmen"])
-    for r in compute_results(db, e):
-        for row in r["rows"]:
-            w.writerow([_csv_safe(x) for x in (r["race"].title, r["department"] or "alle", row["candidate"].name, row["votes"])])
-        w.writerow([_csv_safe(r["race"].title), r["department"] or "alle", "Ungültig", r["invalid"]])
+    if e.kind == "sga":
+        w.writerow(["Kandidat/in", "Punkte", "Platz"])
+        for r in compute_results(db, e):
+            rank_by_name = {c.name: p["rank"] for p in r["placements"] for c in p["candidates"]}
+            for row in r["rows"]:
+                w.writerow([_csv_safe(row["candidate"].name), row["points"], rank_by_name.get(row["candidate"].name, "")])
+    else:
+        w.writerow(["Wahlgang", "Abteilung", "Kandidat/in", "Stimmen"])
+        for r in compute_results(db, e):
+            for row in r["rows"]:
+                w.writerow([_csv_safe(x) for x in (r["race"].title, r["department"] or "alle", row["candidate"].name, row["votes"])])
+            w.writerow([_csv_safe(r["race"].title), r["department"] or "alle", "Ungültig", r["invalid"]])
     # utf-8-sig, damit Excel Umlaute richtig anzeigt
     return Response(out.getvalue().encode("utf-8-sig"), media_type="text/csv",
                     headers={"Content-Disposition": f'attachment; filename="ergebnis-{e.id}.csv"'})
@@ -409,6 +424,8 @@ def results_csv(request: Request, election_id: int, db: Session = Depends(get_db
 def protocol(request: Request, election_id: int, db: Session = Depends(get_db), _=Depends(require_staff)):
     """Wahlprotokoll als PDF mit Logo und Unterschriftenzeilen; erst nach Wahlende."""
     e = get_election(db, election_id)
+    if e.kind == "sga":
+        raise HTTPException(400, "Für SGA-Wahlen gibt es kein PDF-Protokoll, nur den CSV-Export.")
     early = _ended_or_redirect(request, e)
     if early:
         return early
@@ -429,6 +446,8 @@ def protocol_form(request: Request, election_id: int, witnesses: list[str] = Que
     einen einzelnen Wahlgang; leerer String (so schickt das Dashboard-Formular es ohne Auswahl) zählt als kein Filter.
     """
     e = get_election(db, election_id)
+    if e.kind == "sga":
+        raise HTTPException(400, "Für SGA-Wahlen gibt es kein PDF-Protokoll, nur den CSV-Export.")
     early = _ended_or_redirect(request, e)
     if early:
         return early

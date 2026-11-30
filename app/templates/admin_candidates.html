@@ -42,13 +42,13 @@
     <li>
       <div class="row gap">
         {% if c.image_id %}<img class="avatar" src="/media/candidate/{{ c.id }}" alt="">{% else %}<span class="avatar ph">{{ c.name[:1] }}</span>{% endif %}
-        <div class="grow"><strong>{{ c.name }}</strong><br><span class="muted small">{{ c.info or 'keine Klasse angegeben' }}</span></div>
+        <div class="grow"><strong>{{ c.name }}</strong>{% if c.info or e.kind != 'sga' %}<br><span class="muted small">{{ c.info or 'keine Klasse angegeben' }}</span>{% endif %}</div>
         {% if editable %}
         <details class="inlinedet"><summary class="btn small">Bearbeiten</summary>
           <form method="post" action="/admin/candidates/{{ c.id }}/edit" enctype="multipart/form-data" class="editform">
             <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
             <label>Name<input name="name" value="{{ c.name }}" required></label>
-            <label>Klasse / Info<input name="info" value="{{ c.info }}"></label>
+            {% if e.kind != 'sga' %}<label>Klasse / Info<input name="info" value="{{ c.info }}"></label>{% endif %}
             <label>Neues Foto<input type="file" name="photo" accept="image/png,image/jpeg,image/webp"></label>
             {% if c.image_id %}<label class="check"><input type="checkbox" name="remove_photo" value="1"> Foto entfernen</label>{% endif %}
             <button class="btn primary small">Speichern</button>
@@ -67,7 +67,7 @@
     <h3>Kandidat/in hinzufügen</h3>
     <div class="grid3b">
       <label>Name<input name="name" required></label>
-      <label>Klasse<input name="info" placeholder="z. B. 4AHET"></label>
+      {% if e.kind != 'sga' %}<label>Klasse<input name="info" placeholder="z. B. 4AHET"></label>{% endif %}
       <label>Foto (JPG/PNG/WebP)<input type="file" name="photo" accept="image/png,image/jpeg,image/webp"></label>
     </div>
     <button class="btn primary">+ Hinzufügen</button>
@@ -76,7 +76,7 @@
 </section>
 {% endfor %}
 
-{% if editable %}
+{% if editable and e.kind != 'sga' %}
 <section class="card">
   <h2>Weiteren Wahlgang anlegen</h2>
   <form method="post" action="/admin/elections/{{ e.id }}/races" class="row gap wrap addrace">

@@ -5,7 +5,10 @@
 <nav class="tabs">
   <a href="/admin/elections/{{ e.id }}" class="{{ 'on' if tab == 'overview' }}">Übersicht</a>
   <a href="/admin/elections/{{ e.id }}/candidates" class="{{ 'on' if tab == 'candidates' }}">Kandidat/innen</a>
-  {% if e.source == 'manual' %}
+  {% if e.kind == 'sga' %}
+  <a href="/admin/elections/{{ e.id }}/tokens" class="{{ 'on' if tab == 'tokens' }}">Zugänge</a>
+  <a href="/admin/elections/{{ e.id }}/beamer" class="{{ 'on' if tab == 'beamer' }}">Beamer</a>
+  {% elif e.source == 'manual' %}
   <a href="/admin/elections/{{ e.id }}/manual-results" class="{{ 'on' if tab == 'manual_results' }}">Ergebnisse eintragen</a>
   {% else %}
   <a href="/admin/elections/{{ e.id }}/codes" class="{{ 'on' if tab == 'codes' }}">Codes</a>

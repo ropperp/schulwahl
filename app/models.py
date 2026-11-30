@@ -30,6 +30,10 @@ class Election(Base):
     code_mode: Mapped[str] = mapped_column(String(20), default="department", server_default="department")
     # "live": normale Wahl mit Codes. "manual": bereits analog durchgeführte Wahl, Ergebnisse werden nachgetragen (keine Codes)
     source: Mapped[str] = mapped_column(String(10), default="live", server_default="live")
+    # "standard": Schulsprecher/Abteilungssprecher mit Codes. "sga": SGA-Punktewahl mit Einmal-Tokens (keine Abteilungen)
+    kind: Mapped[str] = mapped_column(String(20), default="standard", server_default="standard")
+    # Nur bei kind == "sga": "live" (Konferenz, Beamer) oder "envelope" (über den Tag verteilt, Kuvert-Zettel)
+    token_mode: Mapped[str] = mapped_column(String(20), default="", server_default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
     departments: Mapped[list["Department"]] = relationship(
@@ -39,6 +43,7 @@ class Election(Base):
         back_populates="election", cascade="all, delete-orphan", order_by="Race.position, Race.id"
     )
     codes: Mapped[list["Code"]] = relationship(cascade="all, delete-orphan", passive_deletes=False)
+    tokens: Mapped[list["Token"]] = relationship(cascade="all, delete-orphan", passive_deletes=False)
 
 
 class Department(Base):
@@ -66,6 +71,12 @@ class Race(Base):
     runoff_kind: Mapped[str] = mapped_column(String(20), default="", server_default="")
     # Entscheidung der Wahlleitung nach Wahlende: "" = offen, "yes" = Stichwahl durchführen, "no" = keine Stichwahl
     runoff_decision: Mapped[str] = mapped_column(String(10), default="", server_default="")
+    # "" = normale Einzelstimme. "points" = SGA-Punktewahl: jede Person vergibt an alle Kandidat/innen eine Punktzahl
+    voting_mode: Mapped[str] = mapped_column(String(20), default="", server_default="")
+    # Nur bei voting_mode == "points": Platz 1 bekommt so viele Punkte, jeder weitere Platz einen weniger (min. 1)
+    points_start: Mapped[int] = mapped_column(Integer, default=6, server_default="6")
+    # Regel bei Punktegleichstand - noch offen ("" = keine automatische Entscheidung, Erweiterungspunkt für später)
+    tiebreak_rule: Mapped[str] = mapped_column(String(30), default="", server_default="")
 
     election: Mapped[Election] = relationship(back_populates="races")
     department: Mapped[Department | None] = relationship()
@@ -110,7 +121,10 @@ class Vote(Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True)  # zufällige UUID, keine Reihenfolge
     race_id: Mapped[int] = mapped_column(ForeignKey("races.id"), index=True)
     candidate_id: Mapped[int | None] = mapped_column(ForeignKey("candidates.id"), default=None)
-    # candidate_id = NULL bedeutet: ungültige Stimme
+    # candidate_id = NULL bedeutet: ungültige Stimme (nur bei normalen Wahlgängen möglich)
+    # Nur bei Race.voting_mode == "points": Punkte dieser Zeile (ein Stimmzettel ergibt mehrere Vote-Zeilen,
+    # eine je Kandidat/in). NULL bei normalen Einzelstimmen-Wahlgängen.
+    points: Mapped[int | None] = mapped_column(Integer, default=None)
 
 
 class PendingBallot(Base):
@@ -126,6 +140,26 @@ class PendingBallot(Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
     race_id: Mapped[int] = mapped_column(ForeignKey("races.id"), index=True)
     candidate_id: Mapped[int | None] = mapped_column(ForeignKey("candidates.id"), default=None)
+    points: Mapped[int | None] = mapped_column(Integer, default=None)
+
+
+class Token(Base):
+    """Einmal-Token für die SGA-Punktewahl (Lehrer/innen, keine Abteilungszuordnung).
+
+    WAHLGEHEIMNIS: Wie bei `Code` kein Zeitstempel, keine Verknüpfung zu einer Stimme - ein Token weiß nur,
+    DASS er verwendet wurde, nicht was gewählt wurde.
+    """
+
+    __tablename__ = "tokens"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    election_id: Mapped[int] = mapped_column(ForeignKey("elections.id"), index=True)
+    token: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+    # "ausgegeben" (gescannt/aufgerufen) - steuert nur die Beamer-Anzeige (nächster Code), KEINE Stimmsperre
+    used: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Endgültige Sperre gegen eine zweite Stimmabgabe (siehe cast_ranked_vote)
+    voted: Mapped[bool] = mapped_column(Boolean, default=False)
+    batch: Mapped[str] = mapped_column(String(32), default="", index=True)
 
 
 class User(Base):

@@ -1,0 +1,80 @@
+// Beamer-Anzeige (SGA-Live-Modus): Hintergrund-Polling statt sichtbarem Meta-Refresh.
+// Aktualisiert nur die Stellen, die sich tatsächlich geändert haben; ein echtes location.reload()
+// passiert nur bei einem Phasenwechsel (z. B. planned -> running), nicht bei jedem Abruf.
+(function () {
+  "use strict";
+  var root = document.getElementById("beamer-root");
+  if (!root) return;
+  var electionId = root.dataset.electionId;
+  var listMode = root.dataset.listMode === "1";
+  var phase = root.dataset.phase;
+
+  function phaseKey(d) {
+    if (d.status !== "planned") return d.status;
+    return "planned:" + (d.total > 0 && d.scanned >= d.total ? "ready" : "waiting");
+  }
+
+  function applyCounts(d) {
+    var scannedEl = document.getElementById("count-scanned");
+    var usedEl = document.getElementById("count-used");
+    if (scannedEl) scannedEl.textContent = d.scanned;
+    if (usedEl) usedEl.textContent = d.used;
+    document.querySelectorAll(".count-total").forEach(function (el) { el.textContent = d.total; });
+  }
+
+  function applyNext(d) {
+    var img = document.getElementById("next-qr");
+    var code = document.getElementById("next-code");
+    var empty = document.getElementById("next-empty");
+    if (d.next_token) {
+      if (img) {
+        if (img.dataset.tokenId !== String(d.next_token_id)) {
+          img.src = "/admin/elections/" + electionId + "/beamer-qr.svg?v=" + d.next_token_id;
+          img.dataset.tokenId = String(d.next_token_id);
+        }
+        img.hidden = false;
+      }
+      if (code) code.textContent = d.next_token;
+      if (empty) empty.hidden = true;
+    } else {
+      if (img) img.hidden = true;
+      if (code) code.textContent = "";
+      if (empty) empty.hidden = false;
+    }
+  }
+
+  function applyRest(d) {
+    var list = document.getElementById("rest-list");
+    var empty = document.getElementById("rest-empty");
+    if (!list) return;
+    var rest = d.rest || [];
+    list.innerHTML = "";
+    rest.forEach(function (code) {
+      var li = document.createElement("li");
+      var el = document.createElement("code");
+      el.textContent = code;
+      li.appendChild(el);
+      list.appendChild(li);
+    });
+    list.hidden = rest.length === 0;
+    if (empty) empty.hidden = rest.length > 0;
+  }
+
+  function poll() {
+    var url = "/admin/elections/" + electionId + "/beamer-status.json" + (listMode ? "?list_mode=1" : "");
+    fetch(url, { cache: "no-store" })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        if (!d) { window.setTimeout(poll, 3000); return; }
+        if (phaseKey(d) !== phase) {
+          window.location.reload();
+          return;
+        }
+        applyCounts(d);
+        if (listMode) { applyRest(d); } else { applyNext(d); }
+        window.setTimeout(poll, 1500);
+      })
+      .catch(function () { window.setTimeout(poll, 3000); });
+  }
+  window.setTimeout(poll, 1500);
+})();

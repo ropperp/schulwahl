@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Beamer · {{ e.name }}{% endblock %}
+{% block head %}<script src="/static/sga_beamer.js" defer></script>{% endblock %}
+{% block content %}
+<section id="beamer-root" class="card center" data-election-id="{{ e.id }}" data-list-mode="{{ 1 if list_mode else 0 }}"
+        data-phase="{{ status if status != 'planned' else ('planned:ready' if part.total > 0 and part.scanned >= part.total else 'planned:waiting') }}">
+  <h1>{{ e.name }}</h1>
+  {% if status != 'ended' %}
+    {% if list_mode %}
+      <h2>Restliche Zugänge zum Eintippen</h2>
+      <ul id="rest-list" class="codegrid"{% if not rest %} hidden{% endif %}>{% for t in rest %}<li><code>{{ t.token[:3] }} {{ t.token[3:] }}</code></li>{% endfor %}</ul>
+      <p id="rest-empty"{% if rest %} hidden{% endif %}>Alle bisher erzeugten Zugänge wurden bereits ausgegeben.</p>
+      <p><a class="btn" href="/admin/elections/{{ e.id }}/beamer">↩ Zurück zum Code-QR</a></p>
+    {% else %}
+      <h2>Das ist dein Code</h2>
+      <p class="muted small">Auf der Wahlseite „Code scannen“ antippen und die Handykamera auf diesen QR-Code
+        halten - sie bleibt an, bis ein gültiger Code erkannt wird.</p>
+      <img id="next-qr" class="beamer-qr" src="/admin/elections/{{ e.id }}/beamer-qr.svg?v={{ next_token.id if next_token else 0 }}"
+          alt="QR-Code zum Scannen"{% if not next_token %} hidden{% endif %}>
+      <p id="next-empty"{% if next_token %} hidden{% endif %}>Alle bisher erzeugten Zugänge wurden bereits ausgegeben.
+        {% if status == 'running' %}Bei Bedarf unter „Zugänge“ weitere erzeugen.{% endif %}</p>
+      <p class="muted">Code zum Eintippen: <strong id="next-code">{{ "%s %s"|format(next_token.token[:3], next_token.token[3:]) if next_token else "" }}</strong></p>
+      <p><a class="btn" href="/admin/elections/{{ e.id }}/beamer?list_mode=1">Restliche Codes zum Eintippen anzeigen</a></p>
+    {% endif %}
+  {% endif %}
+
+  {% if status == 'planned' %}
+    <p class="beamer-count"><span id="count-scanned">{{ part.scanned }}</span> / <span class="count-total">{{ part.total }}</span></p>
+    <div class="row gap wrap">
+      {% if part.total > 0 and part.scanned >= part.total %}
+      <form method="post" action="/admin/elections/{{ e.id }}/start-now" class="inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
+        <button class="btn primary big">▶ Wahl starten</button>
+      </form>
+      {% endif %}
+      <form method="post" action="/admin/elections/{{ e.id }}/start-now" class="inline"
+            data-confirm="Nicht alle Zugänge wurden gescannt ({{ part.scanned }} / {{ part.total }}). Trotzdem jetzt starten?">
+        <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
+        <button class="btn big">Trotzdem starten</button>
+      </form>
+    </div>
+  {% elif status == 'running' %}
+    <p class="beamer-count"><span id="count-used">{{ part.used }}</span> / <span class="count-total">{{ part.total }}</span> abgestimmt</p>
+    <p class="muted small">Die Wahl bleibt offen, bis du sie unten ausdrücklich beendest - auch wenn gerade alle
+      Zugänge verbraucht sind. Kommt später noch jemand dazu: oben weitere Zugänge erzeugen, sie können direkt
+      mitstimmen.</p>
+    <form method="post" action="/admin/elections/{{ e.id }}/close" class="inline"
+          data-confirm="Wahl jetzt beenden? Danach kann niemand mehr abstimmen.">
+      <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
+      <button class="btn danger">⏹ Wahl jetzt beenden</button>
+    </form>
+  {% else %}
+    <p>Die Wahl ist beendet.</p>
+    <p><a class="btn" href="/admin/elections/{{ e.id }}/dashboard">Zum Dashboard</a></p>
+  {% endif %}
+</section>
+{% if status != 'ended' %}
+<div class="beamer-corner">
+  <img src="/admin/elections/{{ e.id }}/sga-entry-qr.svg" alt="QR-Code zur Wahlseite">
+  <p>QR-Code zur Wahlseite - für alle, die erst später dazukommen oder noch nicht dort sind.</p>
+</div>
+{% endif %}
+{% endblock %}

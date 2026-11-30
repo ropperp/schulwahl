@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Zusammenfassung{% endblock %}
+{% block mainclass %}narrow{% endblock %}
+{% block content %}
+<div class="hero"><h1>Bitte prüfen</h1><p>Erst mit „Jetzt verbindlich wählen“ wird deine Stimme abgegeben. Danach kann sie nicht mehr geändert werden.</p></div>
+<section class="card">
+  <table class="plain">
+    <thead><tr><th>Platz</th><th>Kandidat/in</th><th>Punkte</th></tr></thead>
+    <tbody>
+    {% for s in summary %}
+    <tr><td>{{ loop.index }}.</td><td>{{ s.name }}</td><td>{{ s.points }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <form method="post">
+    <input type="hidden" name="token" value="{{ token }}">
+    {% for s in summary %}<input type="hidden" name="points_{{ s.candidate_id }}" value="{{ s.points }}">{% endfor %}
+    <button class="btn primary big" type="submit" formaction="/sga/vote/submit">Jetzt verbindlich wählen</button>
+    <button class="btn big" type="submit" formaction="/sga/vote/back">Zurück und ändern</button>
+  </form>
+</section>
+{% endblock %}

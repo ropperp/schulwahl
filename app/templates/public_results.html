@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% from "_results.html" import results_block, participation_block %}
+{% from "_results.html" import results_block, points_results_block, participation_block %}
 {% block title %}Ergebnis{% endblock %}
 {% block content %}
 <div class="hero"><h1>Ergebnis</h1><p>{{ e.name }}</p></div>
-{% if e.source != 'manual' %}
+{% if e.source != 'manual' and e.kind != 'sga' %}
 {{ participation_block(part) }}
 {% endif %}
-{{ results_block(results) }}
+{% if e.kind == 'sga' %}{{ points_results_block(results) }}{% else %}{{ results_block(results) }}{% endif %}
 {% endblock %}

@@ -8,7 +8,7 @@ from datetime import datetime
 from sqlalchemy import case, delete, func, select, text, update
 from sqlalchemy.orm import Session, selectinload
 
-from .models import Candidate, Code, Department, Election, Image, PendingBallot, Race, Vote
+from .models import Candidate, Code, Department, Election, Image, PendingBallot, Race, Token, Vote
 from .timeutil import fmt_local, utcnow
 
 # Ohne leicht verwechselbare Zeichen (kein I, O, 0, 1): 32 Zeichen ^ 6 Stellen = ~1 Mrd. Kombinationen
@@ -190,10 +190,10 @@ def flush_ballots(db: Session, election: Election) -> int:
         return 0
     rows = db.execute(
         delete(PendingBallot).where(PendingBallot.race_id.in_(race_ids))
-        .returning(PendingBallot.race_id, PendingBallot.candidate_id)
+        .returning(PendingBallot.race_id, PendingBallot.candidate_id, PendingBallot.points)
     ).all()
     random.SystemRandom().shuffle(rows)
-    db.add_all(Vote(id=uuid.uuid4().hex, race_id=rid, candidate_id=cid) for rid, cid in rows)
+    db.add_all(Vote(id=uuid.uuid4().hex, race_id=rid, candidate_id=cid, points=pts) for rid, cid, pts in rows)
     db.commit()
     if rows:
         _wipe_empty_urn(db)
@@ -227,6 +227,171 @@ def set_manual_results(db: Session, race: Race, counts: dict[int, int], invalid:
     db.execute(delete(Vote).where(Vote.race_id == race.id))
     db.add_all(Vote(id=uuid.uuid4().hex, race_id=race.id, candidate_id=cid) for cid, n in counts.items() for _ in range(n))
     db.add_all(Vote(id=uuid.uuid4().hex, race_id=race.id, candidate_id=None) for _ in range(invalid))
+
+
+# ---------------------------------------------------------------- SGA-Punktewahl: Einmal-Tokens
+
+def generate_tokens(db: Session, election: Election, count: int) -> str:
+    """Erzeugt `count` neue, eindeutige Tokens (Lehrer/innen, keine Abteilungszuordnung). Gibt die Batch-ID zurück.
+
+    Gleiches Alphabet/gleiche Länge wie bei `Code` (6 Zeichen, ohne verwechselbare Zeichen) - damit lassen sie sich
+    notfalls auch manuell abtippen (siehe `lookup_token`/`/sga/enter`). Global eindeutig (wie bei `generate_codes`).
+    """
+    batch = uuid.uuid4().hex[:16]
+    existing = set(db.scalars(select(Token.token)))
+    new: list[str] = []
+    while len(new) < count:
+        t = "".join(secrets.choice(ALPHABET) for _ in range(CODE_LENGTH))
+        if t not in existing:
+            existing.add(t)
+            new.append(t)
+    db.add_all(Token(election_id=election.id, token=t, batch=batch) for t in new)
+    db.commit()
+    return batch
+
+
+def lookup_token(db: Session, raw: str | None) -> Token:
+    """Normalisiert wie bei Codes (tippfehlertolerant), damit sich ein Token notfalls auch abtippen lässt."""
+    code = normalize_code(raw)
+    found = db.scalar(select(Token).where(Token.token == code)) if len(code) == CODE_LENGTH else None
+    if found is None:
+        raise VoteError("Dieser Zugangscode ist ungültig.", "notfound")
+    return found
+
+
+def claim_token(db: Session, token: Token) -> None:
+    """Markiert den Token als 'ausgegeben' (für die Beamer-Anzeige: zeigt sofort den nächsten Code).
+
+    Das ist NICHT die Stimmabgabe-Sperre (dafür ist `Token.voted`, siehe `cast_ranked_vote`) - ein Token kann
+    also mehrfach erneut aufgerufen werden, solange noch nicht abgestimmt wurde (z. B. beim Warten auf den Start).
+    """
+    if not token.used:
+        db.execute(update(Token).where(Token.id == token.id, Token.used.is_(False)).values(used=True))
+        db.commit()
+
+
+def token_ballot(db: Session, election: Election) -> Race:
+    """Der eine Punktewahl-Wahlgang dieser SGA-Wahl, Kandidat/innen alphabetisch (Punktevergabe per Dropdown)."""
+    race = db.scalar(
+        select(Race).where(Race.election_id == election.id, Race.voting_mode == "points")
+        .options(selectinload(Race.candidates))
+    )
+    if race is None:
+        raise VoteError("Diese Wahl hat keinen Punkte-Wahlgang.", "invalid")
+    race.ballot_candidates = sorted(race.candidates, key=lambda c: c.name.lower())
+    return race
+
+
+def token_ballot_open(election: Election) -> None:
+    """Prüft, ob mit einem gültigen, noch nicht verwendeten Token jetzt abgestimmt werden darf."""
+    status = election_status(election)
+    if status == "planned":
+        raise VoteError("Die Wahl hat noch nicht begonnen - bitte warten, bis die Wahlleitung startet.", "notstarted")
+    if status == "ended":
+        raise VoteError("Die Wahl ist beendet.", "closed")
+
+
+def points_for_rank(points_start: int, rank: int) -> int:
+    """Platz 1 (rank=1) bekommt points_start Punkte, jeder weitere Platz einen weniger, mindestens 1."""
+    return max(points_start - (rank - 1), 1)
+
+
+def points_multiset(points_start: int, n: int) -> list[int]:
+    """Die Punktzahlen, die bei `n` Kandidat/innen insgesamt genau einmal vergeben werden müssen."""
+    return [points_for_rank(points_start, r) for r in range(1, n + 1)]
+
+
+def parse_points(race: Race, form) -> dict[int, int]:
+    """Liest die Punktevergabe aus dem Formular: ein Dropdown je Kandidat/in (Feld `points_<id>`).
+
+    Jede Punktzahl aus `points_multiset` muss genau einmal vergeben werden - keine Enthaltung,
+    keine doppelte Vergabe derselben Punktzahl.
+    """
+    assignments: dict[int, int] = {}
+    for c in race.candidates:
+        raw = form.get(f"points_{c.id}")
+        try:
+            assignments[c.id] = int(raw)
+        except (TypeError, ValueError):
+            raise VoteError("Bitte für jede/n Kandidat/in eine Punktzahl auswählen.", "choice") from None
+    expected = sorted(points_multiset(race.points_start, len(race.candidates)), reverse=True)
+    given = sorted(assignments.values(), reverse=True)
+    if given != expected:
+        raise VoteError("Bitte jede Punktzahl genau einmal vergeben.", "choice")
+    return assignments
+
+
+def cast_ranked_vote(db: Session, raw_token: str, form) -> None:
+    """Gibt eine SGA-Punkte-Stimme atomar ab und sperrt den Token endgültig gegen eine zweite Stimmabgabe.
+
+    Analog zu `cast_vote`: Token-Sperre und Urne-Eintrag in derselben Transaktion, nur bei gewonnenem
+    atomaren Update (`rowcount == 1`) werden die Stimmen geschrieben.
+    """
+    token = lookup_token(db, raw_token)
+    if token.voted:
+        raise VoteError("Du hast mit diesem Zugang bereits abgestimmt.", "used")
+    election = db.get(Election, token.election_id)
+    token_ballot_open(election)
+    race = token_ballot(db, election)
+    assignments = parse_points(race, form)
+    try:
+        result = db.execute(update(Token).where(Token.id == token.id, Token.voted.is_(False)).values(voted=True))
+        if result.rowcount != 1:
+            db.rollback()
+            raise VoteError("Du hast mit diesem Zugang bereits abgestimmt.", "used")
+        db.add_all(
+            PendingBallot(id=uuid.uuid4().hex, race_id=race.id, candidate_id=cid, points=pts)
+            for cid, pts in assignments.items()
+        )
+        db.commit()
+    except VoteError:
+        raise
+    except Exception:
+        db.rollback()
+        raise
+
+
+def next_unclaimed_token(db: Session, election: Election) -> Token | None:
+    """Für die Beamer-Anzeige: der nächste noch nicht ausgegebene Token (zustandslos, keine eigene Reihenfolge nötig)."""
+    return db.scalar(
+        select(Token).where(Token.election_id == election.id, Token.used.is_(False)).order_by(Token.id).limit(1)
+    )
+
+
+def unclaimed_tokens(db: Session, election: Election) -> list[Token]:
+    """Für die „Restliste“ am Beamer: alle noch nicht ausgegebenen Tokens zum Abtippen (Nachzügler ohne Scan)."""
+    return list(db.scalars(
+        select(Token).where(Token.election_id == election.id, Token.used.is_(False)).order_by(Token.id)
+    ))
+
+
+def token_participation(db: Session, election: Election) -> dict:
+    """`used` = tatsächlich abgegebene Stimmen (Token.voted); `scanned` = ausgegebene Codes (für die Beamer-Anzeige)."""
+    total = db.scalar(select(func.count()).select_from(Token).where(Token.election_id == election.id)) or 0
+    scanned = db.scalar(
+        select(func.count()).select_from(Token).where(Token.election_id == election.id, Token.used.is_(True))
+    ) or 0
+    voted = db.scalar(
+        select(func.count()).select_from(Token).where(Token.election_id == election.id, Token.voted.is_(True))
+    ) or 0
+    pct = round(100 * voted / total, 1) if total else 0.0
+    return {"total": total, "scanned": scanned, "used": voted, "percent": pct, "departments": []}
+
+
+def decide_points(rows: list[dict]) -> list[dict]:
+    """Platzierungen nach Punktesumme, absteigend. Gleichstand wird nur markiert, nie automatisch aufgelöst.
+
+    `Race.tiebreak_rule` ist als Erweiterungspunkt vorgesehen, um später eine Regel hier einzuhängen.
+    """
+    groups: dict[int, list] = {}
+    for r in rows:
+        groups.setdefault(r["points"], []).append(r["candidate"])
+    placements, rank = [], 1
+    for pts in sorted(groups, reverse=True):
+        cands = groups[pts]
+        placements.append({"rank": rank, "points": pts, "candidates": cands, "tie": len(cands) > 1})
+        rank += len(cands)
+    return placements
 
 
 # ---------------------------------------------------------------- Auswertung
@@ -363,11 +528,41 @@ def compute_results(db: Session, election: Election) -> list[dict]:
             .group_by(Vote.race_id, Vote.candidate_id)
         )
     }
-    part = participation(db, election)
-    used_by_dept = {d["id"]: d["used"] for d in part["departments"]}
+    part = participation(db, election) if election.kind != "sga" else None
+    used_by_dept = {d["id"]: d["used"] for d in part["departments"]} if part else {}
+    point_sums: dict[tuple[int, int], int] = {
+        (rid, cid): int(total or 0)
+        for rid, cid, total in db.execute(
+            select(Vote.race_id, Vote.candidate_id, func.sum(Vote.points))
+            .join(Race, Race.id == Vote.race_id)
+            .where(Race.election_id == election.id, Vote.candidate_id.is_not(None))
+            .group_by(Vote.race_id, Vote.candidate_id)
+        )
+    }
+    tok_part = token_participation(db, election) if election.kind == "sga" else None
 
     results = []
     for race in races:
+        if race.voting_mode == "points":
+            rows = [{"candidate": c, "points": point_sums.get((race.id, c.id), 0)} for c in race.candidates]
+            rows.sort(key=lambda r: (-r["points"], r["candidate"].name.lower()))
+            n = len(race.candidates)
+            total_rows = db.scalar(select(func.count()).select_from(Vote).where(Vote.race_id == race.id)) or 0
+            ballots_cast = total_rows // n if n else 0
+            placements = decide_points(rows)
+            results.append({
+                "race": race,
+                "department": None,
+                "mode": "points",
+                "rows": rows,
+                "placements": placements,
+                "ballots_cast": ballots_cast,
+                "expected": tok_part["used"] if tok_part else 0,
+                "consistent": ballots_cast == (tok_part["used"] if tok_part else 0),
+                "tie": any(p["tie"] for p in placements),
+                "decision": race.runoff_decision,
+            })
+            continue
         rows = [{"candidate": c, "votes": counts.get((race.id, c.id), 0)} for c in race.candidates]
         rows.sort(key=lambda r: (-r["votes"], r["candidate"].name.lower()))
         valid = sum(r["votes"] for r in rows)
@@ -383,6 +578,7 @@ def compute_results(db: Session, election: Election) -> list[dict]:
         results.append({
             "race": race,
             "department": race.department.name if race.department else None,
+            "mode": "",
             "rows": rows,
             "valid": valid,
             "invalid": invalid,
@@ -408,6 +604,7 @@ def delete_election(db: Session, election: Election) -> None:
     if image_ids:
         db.execute(delete(Image).where(Image.id.in_(image_ids)))
     db.execute(delete(Code).where(Code.election_id == election.id))
+    db.execute(delete(Token).where(Token.election_id == election.id))
     db.execute(delete(Race).where(Race.election_id == election.id))
     db.execute(delete(Department).where(Department.election_id == election.id))
     db.execute(delete(Election).where(Election.id == election.id))

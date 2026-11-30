@@ -317,3 +317,26 @@ input[type=datetime-local]::-webkit-date-and-time-value { text-align: left; min-
 .pagehead { margin: .4rem 0 20px; gap: 1rem; }
 .pagehead h1 { margin: 0; }
 form:not(.inline):not(.row) > button.btn:not(.big) { margin-top: 1rem; }
+
+/* Punktevergabe (SGA-Punktewahl) */
+.pointsrow { display: flex; gap: .8rem; align-items: center; padding: .6rem .8rem; margin: .4rem 0;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+.pointsrow .who { flex: 1 1 auto; }
+.pointsselect { flex: none; font-size: 1.1rem; }
+
+/* Beamer (SGA-Live-Modus) */
+.beamer-qr { width: min(70vw, 420px); height: auto; }
+.beamer-count { font-size: 3rem; font-weight: 700; }
+.codegrid { list-style: none; margin: 0 auto 1rem; padding: 0; display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: .5rem; max-width: 700px; }
+.codegrid li { border: 1px solid var(--line); border-radius: 8px; padding: .5rem; font-size: 1.1rem; }
+
+/* Fester Einstiegs-QR unten rechts (Ecke, klein - Hauptfläche bleibt für den Code-QR) */
+.beamer-corner { position: fixed; right: 1rem; bottom: 1rem; display: flex; align-items: center; gap: .6rem;
+  background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: .6rem .8rem; max-width: 220px; }
+.beamer-corner img { width: 90px; height: 90px; flex: none; }
+.beamer-corner p { margin: 0; font-size: .8rem; }
+
+/* In-Browser-Kamera-Scanner (SGA-Einstiegsseite) */
+.scan-area { max-width: 420px; margin: 0 auto; }
+.scan-area video { width: 100%; border-radius: 12px; background: #000; }

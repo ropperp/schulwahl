@@ -16,7 +16,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from . import config
 from .accounts import bootstrap_admin, ensure_setup_code, format_setup_code
 from .db import init_db
-from .routes import auth, candidates, codes, elections, public, settings as settings_routes, users, vote
+from .routes import auth, candidates, codes, elections, public, settings as settings_routes, sga, users, vote
 from .security import LoginRequired, PasswordChangeRequired
 from .web import render
 
@@ -179,6 +179,7 @@ def robots():
 
 
 app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
-# Reihenfolge: öffentliche Seiten zuerst; im Backoffice steht "/elections/new" (elections.py) vor "/elections/{id}"
-for module in (vote, public, auth, users, settings_routes, elections, candidates, codes):
+# Reihenfolge: öffentliche Seiten zuerst; im Backoffice müssen feste Pfade ("/elections/new", "/elections/new-sga",
+# "/elections/export", "/elections/import", "/elections/sga" in sga.py) VOR "/elections/{id}" (elections.py) stehen.
+for module in (vote, sga, public, auth, users, settings_routes, elections, candidates, codes):
     app.include_router(module.router)

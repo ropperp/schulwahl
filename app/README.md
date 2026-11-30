@@ -13,11 +13,12 @@ Ausführliche Erklärung: [`docs/ENTWICKLUNG.md`](../docs/ENTWICKLUNG.md). Jede 
 | `accounts.py` | Benutzer anlegen, Passwort setzen, Ersteinrichtung (Einrichtungscode) |
 | `settings.py` | Einstellungen aus der Datenbank: Schulname, Logo, Adresse im QR-Code |
 | `candidate_io.py` | Kandidaten exportieren/importieren (Datei, mit strenger Prüfung) |
-| `pdfs.py` | Code-Zettel und Wahlprotokoll als schwarz-weiße PDFs |
+| `election_io.py` | Ganze, abgeschlossene Wahlen exportieren/importieren (ZIP mit Prüfsumme, für einen Server-Umzug) |
+| `pdfs.py` | Code-Zettel, Wahlprotokoll und Datenschutz-Erklärung als PDFs |
 | `images.py` | Bilder prüfen, verkleinern, neu kodieren |
 | `timeutil.py` | Zeit: in der Datenbank immer UTC, Anzeige in der Schulzeitzone |
 | `web.py` | Gemeinsame Hilfen für die HTML-Seiten (Vorlagen-Rahmen, Meldungen, Abteilungsfarben) |
 | `manage.py` | Kommandozeile für Notfälle (Passwort zurücksetzen, Einrichtungscode anzeigen) |
 | `routes/` | Alle Web-Seiten, eine Datei pro Aufgabe (Übersicht in `routes/__init__.py`) |
 | `templates/` | HTML-Vorlagen (`base.html` = Rahmen, `admin_*.html` = Backoffice) |
-| `static/` | `style.css`, `theme.js`, `app.js`, `fonts/` |
+| `static/` | `style.css`, `theme.js`, `app.js`, `points.js`, `fonts/`; SGA-Scanner: `jsqr.js` (lokal vendored, MIT-Lizenz in `LICENSE-jsQR.txt`), `sga_scan.js`, `sga_wait.js`, `sga_beamer.js` |

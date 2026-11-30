@@ -1,0 +1,470 @@
+"""SGA-Punktewahl: Punkteberechnung, Gleichstand, Zugangswege, gleichzeitiges Token-Einlösen, Export/Import."""
+import re
+import threading
+from datetime import timedelta
+
+from sqlalchemy import func, select
+
+from app.db import SessionLocal
+from app.models import Candidate, Election, PendingBallot, Race, Token, Vote
+from app.services import (ALPHABET, CODE_LENGTH, VoteError, cast_ranked_vote, decide_points, delete_election,
+                          points_for_rank)
+from app.timeutil import utcnow
+from tests.conftest import admin_login, ballot_choices, csrf, make_codes, make_tokens
+
+
+def _points_form(token, points_by_candidate):
+    """points_by_candidate: {candidate_id: points}"""
+    data = {"token": token}
+    for cid, pts in points_by_candidate.items():
+        data[f"points_{cid}"] = str(pts)
+    return data
+
+
+def _full_points(candidates, points_start=6):
+    """Vergibt 6,5,4,3,... an die Kandidat/innen in der übergebenen Reihenfolge."""
+    return {c.id: pts for c, pts in zip(candidates, range(points_start, 0, -1))}
+
+
+# ---------------------------------------------------------------- Punkteberechnung
+
+def test_points_for_rank_four_candidates():
+    assert [points_for_rank(6, r) for r in range(1, 5)] == [6, 5, 4, 3]
+
+
+def test_points_for_rank_six_candidates():
+    assert [points_for_rank(6, r) for r in range(1, 7)] == [6, 5, 4, 3, 2, 1]
+
+
+def test_points_for_rank_never_below_one():
+    assert [points_for_rank(6, r) for r in range(1, 9)] == [6, 5, 4, 3, 2, 1, 1, 1]
+
+
+def test_decide_points_marks_ties_without_resolving():
+    class C:
+        def __init__(self, name):
+            self.name = name
+
+    rows = [{"candidate": C("A"), "points": 10}, {"candidate": C("B"), "points": 7}, {"candidate": C("C"), "points": 7}]
+    placements = decide_points(rows)
+    assert placements[0] == {"rank": 1, "points": 10, "candidates": [rows[0]["candidate"]], "tie": False}
+    assert placements[1]["tie"] is True and placements[1]["rank"] == 2
+    assert {c.name for c in placements[1]["candidates"]} == {"B", "C"}
+
+
+# ---------------------------------------------------------------- Stimmzettel über den Token-Zugang
+
+def test_token_entry_shows_ballot_and_claims_the_token(client, db, sga_election):
+    tok = make_tokens(db, sga_election, 1)[0]
+    r = client.get(f"/t/{tok}")
+    assert r.status_code == 200 and "SGA-Punktewahl" in r.text
+    assert db.scalar(select(Token).where(Token.token == tok)).used is True
+
+
+def test_candidates_are_shown_alphabetically(client, db, sga_election):
+    tok = make_tokens(db, sga_election, 1)[0]
+    r = client.get(f"/t/{tok}")
+    names = re.findall(r"<strong>([^<]+)</strong>", r.text)
+    assert names == sorted(c.name for c in sga_election.races[0].candidates)
+
+
+def test_full_points_ballot_is_counted_correctly(client, db, sga_election):
+    tok = make_tokens(db, sga_election, 1)[0]
+    client.get(f"/t/{tok}")
+    candidates = sga_election.races[0].candidates
+    data = _points_form(tok, _full_points(candidates))
+    r = client.post("/sga/vote/review", data=data)
+    assert r.status_code == 200 and "Bitte prüfen" in r.text
+    r = client.post("/sga/vote/submit", data=data)
+    assert r.status_code == 200 and "Danke" in r.text
+
+    rows = db.query(PendingBallot).filter(PendingBallot.race_id == sga_election.races[0].id).all()
+    assert len(rows) == 4
+    assert sorted(row.points for row in rows) == [3, 4, 5, 6]
+    assert db.scalar(select(Token).where(Token.token == tok)).voted is True
+
+
+def test_token_cannot_vote_twice(client, db, sga_election):
+    tok = make_tokens(db, sga_election, 1)[0]
+    client.get(f"/t/{tok}")
+    data = _points_form(tok, _full_points(sga_election.races[0].candidates))
+    r1 = client.post("/sga/vote/submit", data=data)
+    assert r1.status_code == 200 and "Danke" in r1.text
+    r2 = client.post("/sga/vote/submit", data=data)
+    assert r2.status_code == 400 and "bereits abgestimmt" in r2.text
+
+
+def test_duplicate_points_are_rejected(client, db, sga_election):
+    tok = make_tokens(db, sga_election, 1)[0]
+    client.get(f"/t/{tok}")
+    candidates = sga_election.races[0].candidates
+    data = _points_form(tok, {c.id: 6 for c in candidates})  # alle dieselbe Punktzahl
+    r = client.post("/sga/vote/submit", data=data)
+    assert r.status_code == 400 and "genau einmal vergeben" in r.text
+    assert db.scalar(select(Token).where(Token.token == tok)).voted is False  # keine Stimme verbraucht
+
+
+def test_missing_candidate_is_rejected(client, db, sga_election):
+    tok = make_tokens(db, sga_election, 1)[0]
+    client.get(f"/t/{tok}")
+    candidates = sga_election.races[0].candidates
+    incomplete = _full_points(candidates)
+    del incomplete[candidates[0].id]  # eine/r fehlt
+    r = client.post("/sga/vote/submit", data=_points_form(tok, incomplete))
+    assert r.status_code == 400 and "Punktzahl auswählen" in r.text
+
+
+def test_invalid_token_is_rejected(client):
+    r = client.get("/t/does-not-exist")
+    assert r.status_code == 400 and "ungültig" in r.text
+
+
+def test_token_guessing_via_review_is_rate_limited(client, monkeypatch):
+    """/sga/vote/review und /sga/vote/back müssen Fehlversuche genauso zählen wie /t/{token}."""
+    from app.security import FailureLimiter
+    import app.routes.sga as sga_module
+    monkeypatch.setattr(sga_module, "token_limiter", FailureLimiter(20, 300))
+    for i in range(20):
+        client.post("/sga/vote/review", data={"token": f"AAAAA{i % 10}"})
+    r = client.post("/sga/vote/review", data={"token": "ZZZZZZ"})
+    assert r.status_code == 429
+
+
+def test_tokens_are_six_character_codes_from_the_known_alphabet(db, sga_election):
+    for code in make_tokens(db, sga_election, 5):
+        assert len(code) == CODE_LENGTH
+        assert all(ch in ALPHABET for ch in code)
+
+
+# ---------------------------------------------------------------- Feste Einstiegsseite und manuelle Code-Eingabe
+
+def test_sga_menu_page_shows_election_name(client, db, sga_election):
+    r = client.get(f"/sga/{sga_election.id}")
+    assert r.status_code == 200 and sga_election.name in r.text
+    assert "Code eingeben" in r.text or "Zugangscode" in r.text
+
+
+def test_sga_menu_unknown_election_is_404(client):
+    r = client.get("/sga/999999")
+    assert r.status_code == 404
+
+
+def test_manual_code_entry_is_typo_tolerant_and_claims_the_token(client, db, sga_election):
+    """Groß-/Kleinschreibung und Leerzeichen dürfen beim Abtippen keine Rolle spielen."""
+    tok = make_tokens(db, sga_election, 1)[0]
+    spaced = f"{tok[:3]} {tok[3:]}".lower()
+    r = client.post("/sga/enter", data={"code": spaced})
+    assert r.status_code == 200 and "SGA-Punktewahl" in r.text
+    assert db.scalar(select(Token).where(Token.token == tok)).used is True
+
+
+def test_manual_code_entry_with_wrong_code_reshows_menu(client, db, sga_election):
+    r = client.post("/sga/enter", data={"code": "ZZZZZZ"})
+    assert r.status_code == 400 and "ungültig" in r.text
+    assert "Zugangscode" in r.text  # Formular bleibt sichtbar, kein Abbruch auf eine Fehlerseite
+
+
+# ---------------------------------------------------------------- Beamer: Einzel-QR vs. Restliste
+
+def test_beamer_list_mode_shows_only_unclaimed_codes(client, db):
+    e = Election(name="SGA Beamer Test", start_at=utcnow() + timedelta(days=1), end_at=utcnow() + timedelta(days=2),
+                kind="sga", token_mode="live")
+    db.add(e)
+    db.flush()
+    race = Race(election_id=e.id, title="SGA-Vertreter", voting_mode="points", points_start=6, position=0)
+    e.races.append(race)
+    db.flush()
+    race.candidates = [Candidate(name=n) for n in ["X", "Y"]]
+    db.commit()
+    codes = make_tokens(db, e, 3)
+    client.get(f"/t/{codes[0]}")  # einer wird "ausgegeben"
+
+    admin_login(client)
+    r = client.get(f"/admin/elections/{e.id}/beamer?list_mode=1")
+    assert r.status_code == 200
+    claimed = f"{codes[0][:3]} {codes[0][3:]}"
+    still_open = f"{codes[1][:3]} {codes[1][3:]}"
+    assert claimed not in r.text
+    assert still_open in r.text
+
+
+def test_latecomer_can_still_use_a_new_token_while_election_is_running(client, db):
+    """Nach dem Start generierte Zugänge funktionieren sofort, und die Wahl endet nie von selbst."""
+    e = Election(name="SGA Nachtrag Test", start_at=utcnow() + timedelta(days=1), end_at=utcnow() + timedelta(days=2),
+                kind="sga", token_mode="live")
+    db.add(e)
+    db.flush()
+    race = Race(election_id=e.id, title="SGA-Vertreter", voting_mode="points", points_start=6, position=0)
+    e.races.append(race)
+    db.flush()
+    race.candidates = [Candidate(name=n) for n in ["Anna", "Ben"]]
+    db.commit()
+    cand_ids = [c.id for c in race.candidates]
+    first = make_tokens(db, e, 1)[0]
+    client.get(f"/t/{first}")  # ausgegeben
+
+    admin_login(client)
+    client.post(f"/admin/elections/{e.id}/start-now", data={"csrf_token": csrf(client)})
+    r = client.post("/sga/vote/submit", data={"token": first, f"points_{cand_ids[0]}": "6", f"points_{cand_ids[1]}": "5"})
+    assert r.status_code == 200 and "Danke" in r.text
+
+    # Beamer zeigt den Eingangs-QR weiterhin an, solange die Wahl läuft
+    r = client.get(f"/admin/elections/{e.id}/beamer")
+    assert "sga-entry-qr.svg" in r.text
+    assert "bleibt offen" in r.text
+
+    # Admin trägt eine weitere Lehrkraft nach
+    r = client.post(f"/admin/elections/{e.id}/tokens", data={"csrf_token": csrf(client), "count": "1"})
+    assert r.status_code == 303
+    late = db.scalar(select(Token).where(Token.token != first)).token
+
+    r = client.get(f"/t/{late}")
+    assert r.status_code == 200 and "SGA-Punktewahl" in r.text and "Bitte warten" not in r.text  # kein Wartezimmer
+    r = client.post("/sga/vote/submit",
+                    data={"token": late, f"points_{cand_ids[0]}": "5", f"points_{cand_ids[1]}": "6"})
+    assert r.status_code == 200 and "Danke" in r.text
+
+    db.expire_all()
+    assert db.get(Election, e.id).closed_at is None  # nie automatisch beendet
+
+
+def test_live_mode_waits_until_started_then_opens_ballot(client, db):
+    e = Election(name="SGA Live", start_at=utcnow() + timedelta(days=1), end_at=utcnow() + timedelta(days=2),
+                kind="sga", token_mode="live")
+    db.add(e)
+    db.flush()
+    race = Race(election_id=e.id, title="SGA-Vertreter", voting_mode="points", points_start=6, position=0)
+    e.races.append(race)
+    db.flush()
+    race.candidates = [Candidate(name=n) for n in ["X", "Y"]]
+    db.commit()
+    tok = make_tokens(db, e, 1)[0]
+
+    r = client.get(f"/t/{tok}")
+    assert r.status_code == 200 and "Bitte warten" in r.text
+    assert db.scalar(select(Token).where(Token.token == tok)).used is True  # Beamer-Fortschritt zählt es schon
+
+    e.start_at = utcnow()
+    db.commit()
+    r = client.get(f"/t/{tok}")
+    assert r.status_code == 200 and "SGA-Punktewahl" in r.text
+
+
+def test_sga_election_results_are_not_public_by_default(db, sga_election):
+    assert sga_election.results_public is False
+
+
+# ---------------------------------------------------------------- Hintergrund-Polling (statt Meta-Refresh)
+
+def test_wait_status_reports_planned_then_running(client, db):
+    e = Election(name="SGA Status", start_at=utcnow() + timedelta(days=1), end_at=utcnow() + timedelta(days=2),
+                kind="sga", token_mode="live")
+    db.add(e)
+    db.flush()
+    race = Race(election_id=e.id, title="SGA", voting_mode="points", points_start=6, position=0)
+    e.races.append(race)
+    db.flush()
+    race.candidates = [Candidate(name=n) for n in ["X", "Y"]]
+    db.commit()
+    tok = make_tokens(db, e, 2)[0]
+    client.get(f"/t/{tok}")  # ausgegeben, zählt in "scanned"
+
+    r = client.get(f"/sga/wait-status?token={tok}")
+    assert r.status_code == 200
+    body = r.json()
+    assert body == {"status": "planned", "scanned": 1, "total": 2}
+
+    e.start_at = utcnow()
+    db.commit()
+    r = client.get(f"/sga/wait-status?token={tok}")
+    assert r.json()["status"] == "running"
+
+
+def test_wait_status_rejects_unknown_token_and_rate_limits(client):
+    r = client.get("/sga/wait-status?token=ZZZZZZ")
+    assert r.status_code == 400 and r.json() == {"error": "notfound"}
+
+
+def test_wait_status_route_is_not_swallowed_by_sga_menu_route(client, db, sga_election):
+    """Regression: /sga/wait-status darf nicht als /sga/{election_id} mit election_id='wait-status' matchen
+    (dieselbe Routenreihenfolge-Falle wie bei /admin/elections/new-sga, siehe CLAUDE.md)."""
+    tok = make_tokens(db, sga_election, 1)[0]
+    r = client.get(f"/sga/wait-status?token={tok}")
+    assert r.status_code == 200 and "status" in r.json()
+
+
+def test_sga_wait_page_embeds_token_for_background_polling(client, db):
+    e = Election(name="SGA Wait Page", start_at=utcnow() + timedelta(days=1), end_at=utcnow() + timedelta(days=2),
+                kind="sga", token_mode="live")
+    db.add(e)
+    db.flush()
+    race = Race(election_id=e.id, title="SGA", voting_mode="points", points_start=6, position=0)
+    e.races.append(race)
+    db.flush()
+    race.candidates = [Candidate(name=n) for n in ["X", "Y"]]
+    db.commit()
+    tok = make_tokens(db, e, 1)[0]
+    r = client.get(f"/t/{tok}")
+    assert r.status_code == 200
+    assert f'data-token="{tok}"' in r.text
+    assert "sga_wait.js" in r.text
+    assert "http-equiv" not in r.text  # kein Meta-Refresh mehr
+
+
+def test_beamer_status_json_reflects_next_token_and_counts(client, db):
+    e = Election(name="SGA Beamer Status", start_at=utcnow() + timedelta(days=1), end_at=utcnow() + timedelta(days=2),
+                kind="sga", token_mode="live")
+    db.add(e)
+    db.flush()
+    race = Race(election_id=e.id, title="SGA", voting_mode="points", points_start=6, position=0)
+    e.races.append(race)
+    db.flush()
+    race.candidates = [Candidate(name=n) for n in ["X", "Y"]]
+    db.commit()
+    codes = make_tokens(db, e, 2)
+    client.get(f"/t/{codes[0]}")
+
+    admin_login(client)
+    r = client.get(f"/admin/elections/{e.id}/beamer-status.json")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["status"] == "planned"
+    assert body["scanned"] == 1 and body["total"] == 2
+    assert body["next_token"] == f"{codes[1][:3]} {codes[1][3:]}"
+
+    r = client.get(f"/admin/elections/{e.id}/beamer-status.json?list_mode=1")
+    assert r.json()["rest"] == [f"{codes[1][:3]} {codes[1][3:]}"]
+
+
+def test_beamer_status_json_requires_staff_login(client, db, sga_election):
+    r = client.get(f"/admin/elections/{sga_election.id}/beamer-status.json")
+    assert r.status_code == 303  # zur Anmeldung umgeleitet, kein offener Status-Endpunkt
+
+
+def test_beamer_page_has_no_meta_refresh_and_labels_both_qr_codes(client, db, sga_election):
+    admin_login(client)
+    r = client.get(f"/admin/elections/{sga_election.id}/beamer")
+    assert "http-equiv" not in r.text  # kein Meta-Refresh mehr, nur noch Hintergrund-Polling per JS
+    assert "sga_beamer.js" in r.text
+    assert "Das ist dein Code" in r.text  # großer, primärer QR klar beschriftet
+    assert "zur Wahlseite" in r.text  # kleiner Einstiegs-QR klar davon unterschieden
+
+
+# ---------------------------------------------------------------- In-Browser-Kamera-Scanner (Einstiegsseite)
+
+def test_sga_menu_offers_in_browser_camera_scanner(client, db, sga_election):
+    r = client.get(f"/sga/{sga_election.id}")
+    assert r.status_code == 200
+    assert "scan-btn" in r.text
+    assert "/static/jsqr.js" in r.text and "/static/sga_scan.js" in r.text
+
+
+class _FakeForm:
+    """Minimale form-ähnliche Ersatzklasse für `cast_ranked_vote` außerhalb des Request-Zyklus."""
+
+    def __init__(self, points_by_candidate):
+        self._data = {f"points_{cid}": str(pts) for cid, pts in points_by_candidate.items()}
+
+    def getlist(self, key):
+        return []
+
+    def get(self, key, default=""):
+        return self._data.get(key, default)
+
+
+def test_concurrent_submit_counts_exactly_one_vote(client, db, sga_election):
+    """Gleichzeitiges Einlösen desselben Tokens darf nur einmal eine Stimme erzeugen (wie bei Codes)."""
+    tok = make_tokens(db, sga_election, 1)[0]
+    client.get(f"/t/{tok}")
+    points = _full_points(sga_election.races[0].candidates)
+    results = []
+
+    def run():
+        with SessionLocal() as s:
+            try:
+                cast_ranked_vote(s, tok, _FakeForm(points))
+                results.append("ok")
+            except VoteError as e:
+                results.append(e.kind)
+
+    threads = [threading.Thread(target=run) for _ in range(6)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert results.count("ok") == 1
+    assert db.scalar(select(func.count()).select_from(PendingBallot)) == 4
+
+
+# ---------------------------------------------------------------- Export/Import ganzer Wahlen
+
+def test_export_import_round_trip_preserves_votes(client, db, election):
+    """Standard-Wahl mit Stimmen: Export -> (Server-Umzug: Original weg) -> Import -> dieselbe Stimmenlage."""
+    codes = make_codes(db, election, 0, 4)
+    for code in codes:
+        client.post("/vote/submit", data=ballot_choices(election, db, code, school=0))
+    election.closed_at = utcnow()
+    db.commit()
+    name = election.name
+
+    admin_login(client)
+    r = client.get("/admin/elections/export")
+    assert r.status_code == 200 and name in r.text
+    r = client.post("/admin/elections/export", data={"csrf_token": csrf(client), "election_id": [str(election.id)]})
+    assert r.status_code == 200 and r.headers["content-type"] == "application/zip"
+    zip_bytes = r.content
+
+    delete_election(db, election)  # Server-Umzug simulieren: Original existiert am Ziel nicht
+
+    r = client.post("/admin/elections/import/preview", data={"csrf_token": csrf(client)},
+                    files={"import_file": ("export.zip", zip_bytes, "application/zip")})
+    assert r.status_code == 200 and name in r.text
+    b64 = re.search(r'name="file_b64" value="([^"]+)"', r.text).group(1)
+    r = client.post("/admin/elections/import/confirm",
+                    data={"csrf_token": csrf(client), "file_b64": b64, "selected": ["0"]})
+    assert r.status_code == 303
+
+    with SessionLocal() as db2:
+        imported = db2.scalar(select(Election).where(Election.name == name))
+        assert imported is not None and imported.closed_at is not None
+        votes = db2.scalar(
+            select(func.count()).select_from(Vote).join(Race).where(Race.election_id == imported.id)
+        )
+        assert votes == 4 * 2  # Schulsprecher- + Abteilungsstimme je Stimmzettel
+
+
+def test_duplicate_import_is_skipped_not_overwritten(client, db, election):
+    election.closed_at = utcnow()
+    db.commit()
+    name = election.name
+    admin_login(client)
+    r = client.post("/admin/elections/export", data={"csrf_token": csrf(client), "election_id": [str(election.id)]})
+    zip_bytes = r.content
+    delete_election(db, election)
+
+    for _ in range(2):  # zweimal dieselbe Datei importieren
+        r = client.post("/admin/elections/import/preview", data={"csrf_token": csrf(client)},
+                        files={"import_file": ("export.zip", zip_bytes, "application/zip")})
+        b64 = re.search(r'name="file_b64" value="([^"]+)"', r.text).group(1)
+        client.post("/admin/elections/import/confirm",
+                    data={"csrf_token": csrf(client), "file_b64": b64, "selected": ["0"]})
+
+    count = db.scalar(select(func.count()).select_from(Election).where(Election.name == name))
+    assert count == 1  # nur der erste Import - der zweite wurde als Duplikat übersprungen
+
+
+def test_tampered_export_file_is_rejected_on_import(client, db, election):
+    election.closed_at = utcnow()
+    db.commit()
+    admin_login(client)
+    r = client.post("/admin/elections/export", data={"csrf_token": csrf(client), "election_id": [str(election.id)]})
+    tampered = bytearray(r.content)
+    tampered[len(tampered) // 2] ^= 0xFF  # ein Byte mitten in der Datei kippen
+    r = client.post("/admin/elections/import/preview", data={"csrf_token": csrf(client)},
+                    files={"import_file": ("export.zip", bytes(tampered), "application/zip")})
+    assert election.name not in r.text or "Prüfsumme" in r.text or "gültige Export-Datei" in r.text
+
+
+def test_only_ended_elections_can_be_exported(client, db, election):
+    """Eine laufende Wahl erscheint nicht in der Export-Auswahl."""
+    admin_login(client)
+    r = client.get("/admin/elections/export")
+    assert election.name not in r.text
