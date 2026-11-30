@@ -504,6 +504,46 @@ def test_desk_mode_token_generation_redirects_to_beamer_not_pdf(client, db):
     assert r.status_code == 303 and r.headers["location"].endswith(f"/elections/{e.id}/beamer")
 
 
+def test_desk_mode_beamer_shows_scanned_and_voted_counts_while_running(client, db):
+    """Im Wahlbüro-Modus sollen während der laufenden Wahl beide Zahlen sichtbar sein: eingescannt und abgestimmt
+    (bei "live" reicht die abgestimmt-Zahl, weil dort normalerweise schon vor dem Start alle gescannt haben)."""
+    e = Election(name="SGA Büro Zähler", start_at=utcnow() - timedelta(minutes=1),
+                end_at=utcnow() + timedelta(hours=1, minutes=30), kind="sga", token_mode="desk")
+    db.add(e)
+    db.flush()
+    race = Race(election_id=e.id, title="SGA", voting_mode="points", points_start=6, position=0)
+    e.races.append(race)
+    db.flush()
+    race.candidates = [Candidate(name=n) for n in ["X", "Y"]]
+    db.commit()
+    codes = make_tokens(db, e, 3)
+    client.get(f"/t/{codes[0]}")  # ausgegeben, aber noch nicht abgestimmt
+    client.get(f"/t/{codes[1]}")
+    cand_ids = [c.id for c in race.candidates]
+    client.post("/sga/vote/submit", data={"token": codes[1], f"points_{cand_ids[0]}": "6", f"points_{cand_ids[1]}": "5"})
+
+    admin_login(client)
+    r = client.get(f"/admin/elections/{e.id}/beamer")
+    assert 'id="count-scanned">2<' in r.text
+    assert 'id="count-used">1<' in r.text
+    assert "eingescannt" in r.text and "abgestimmt" in r.text
+
+
+def test_live_mode_beamer_does_not_show_a_separate_scanned_count_while_running(client, db):
+    e = Election(name="SGA Live Zähler", start_at=utcnow() - timedelta(minutes=1),
+                end_at=utcnow() + timedelta(hours=1), kind="sga", token_mode="live")
+    db.add(e)
+    db.flush()
+    race = Race(election_id=e.id, title="SGA", voting_mode="points", points_start=6, position=0)
+    e.races.append(race)
+    db.flush()
+    race.candidates = [Candidate(name=n) for n in ["X", "Y"]]
+    db.commit()
+    admin_login(client)
+    r = client.get(f"/admin/elections/{e.id}/beamer")
+    assert "eingescannt" not in r.text
+
+
 def test_desk_mode_teacher_votes_immediately_without_wait_room(client, db):
     """Kein Warteraum: Lehrkräfte kommen über die Zeit verteilt nacheinander und stimmen sofort ab."""
     e = Election(name="SGA Büro Sofort", start_at=utcnow() - timedelta(minutes=1),
@@ -519,3 +559,43 @@ def test_desk_mode_teacher_votes_immediately_without_wait_room(client, db):
 
     r = client.get(f"/t/{tok}")
     assert r.status_code == 200 and "SGA-Punktewahl" in r.text and "Bitte warten" not in r.text
+
+
+def test_desk_mode_wait_page_shows_the_real_start_time(client, db):
+    """Wer im Wahlbüro-Modus zu früh einscannt, sieht die geplante Startzeit (kein Lobby-Platzhalter wie bei live)."""
+    start = utcnow() + timedelta(minutes=20)
+    e = Election(name="SGA Büro Wartet", start_at=start, end_at=start + timedelta(hours=1, minutes=30),
+                kind="sga", token_mode="desk")
+    db.add(e)
+    db.flush()
+    race = Race(election_id=e.id, title="SGA", voting_mode="points", points_start=6, position=0)
+    e.races.append(race)
+    db.flush()
+    race.candidates = [Candidate(name=n) for n in ["X", "Y"]]
+    db.commit()
+    tok = make_tokens(db, e, 1)[0]
+
+    r = client.get(f"/t/{tok}")
+    assert r.status_code == 200 and "Bitte warten" in r.text
+    from app.timeutil import fmt_local
+    assert fmt_local(start) in r.text
+    assert "noch nicht gestartet" not in r.text  # konkrete Uhrzeit statt der vagen live-Formulierung
+
+
+def test_live_mode_wait_page_does_not_show_the_lobby_placeholder_time(client, db):
+    """Im Live-Modus gibt es keine echte Startzeit (10-Jahre-Lobby-Platzhalter) - die bleibt verborgen."""
+    e = Election(name="SGA Live Wartet", start_at=utcnow() + timedelta(days=3650),
+                end_at=utcnow() + timedelta(days=3650, hours=12), kind="sga", token_mode="live")
+    db.add(e)
+    db.flush()
+    race = Race(election_id=e.id, title="SGA", voting_mode="points", points_start=6, position=0)
+    e.races.append(race)
+    db.flush()
+    race.candidates = [Candidate(name=n) for n in ["X", "Y"]]
+    db.commit()
+    tok = make_tokens(db, e, 1)[0]
+
+    r = client.get(f"/t/{tok}")
+    assert r.status_code == 200 and "Bitte warten" in r.text
+    assert "noch nicht gestartet" in r.text
+    assert str(e.start_at.year) not in r.text

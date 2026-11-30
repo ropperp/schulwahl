@@ -40,6 +40,9 @@
       </form>
     </div>
   {% elif status == 'running' %}
+    {% if e.token_mode == 'desk' %}
+    <p class="beamer-count"><span id="count-scanned">{{ part.scanned }}</span> / <span class="count-total">{{ part.total }}</span> eingescannt</p>
+    {% endif %}
     <p class="beamer-count"><span id="count-used">{{ part.used }}</span> / <span class="count-total">{{ part.total }}</span> abgestimmt</p>
     <p class="muted small">Die Wahl bleibt offen, bis du sie unten ausdrücklich beendest - auch wenn gerade alle
       Zugänge verbraucht sind. Kommt später noch jemand dazu: oben weitere Zugänge erzeugen, sie können direkt
