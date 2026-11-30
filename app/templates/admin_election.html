@@ -1,5 +1,6 @@
 {% extends "admin_base.html" %}
 {% block title %}{{ e.name }}{% endblock %}
+{% block head %}{% if status in ('planned', 'running') %}<meta http-equiv="refresh" content="10">{% endif %}{% endblock %}
 {% block content %}
 {% include "_election_nav.html" %}
 
@@ -10,7 +11,9 @@
   </ul>
   <div class="row gap wrap">
     <a class="btn" href="/admin/elections/{{ e.id }}/candidates">Kandidat/innen verwalten</a>
-    {% if e.source == 'manual' %}
+    {% if e.kind == 'sga' %}
+    <a class="btn" href="/admin/elections/{{ e.id }}/tokens">Zugänge erzeugen</a>
+    {% elif e.source == 'manual' %}
     <a class="btn" href="/admin/elections/{{ e.id }}/manual-results">Ergebnisse eintragen</a>
     {% else %}
     <a class="btn" href="/admin/elections/{{ e.id }}/codes">Codes erzeugen &amp; drucken</a>
@@ -31,7 +34,9 @@
     <form method="post" action="/admin/elections/{{ e.id }}/delete" class="inline" data-confirm="Wahl samt Codes und Stimmen ENDGÜLTIG löschen?">
       <input type="hidden" name="csrf_token" value="{{ csrf(request) }}"><button class="btn ghost">🗑 Löschen</button></form>
   </div>
-  {% if e.source != 'manual' %}
+  {% if e.kind == 'sga' %}
+  <p class="muted small">Beteiligung bisher: {{ part.used }} von {{ part.total }} Zugängen ({{ '%.1f'|format(part.percent) }} %).</p>
+  {% elif e.source != 'manual' %}
   <p class="muted small">Beteiligung bisher: {{ part.used }} von {{ part.total }} Codes ({{ '%.1f'|format(part.percent) }} %).</p>
   {% endif %}
 </section>

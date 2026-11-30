@@ -330,9 +330,12 @@ form:not(.inline):not(.row) > button.btn:not(.big) { margin-top: 1rem; }
 
 /* Punktevergabe (SGA-Punktewahl) */
 .pointsrow { display: flex; gap: .8rem; align-items: center; padding: .6rem .8rem; margin: .4rem 0;
-  border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
-.pointsrow .who { flex: 1 1 auto; }
-.pointsselect { flex: none; font-size: 1.1rem; }
+  border: 1px solid var(--line); border-radius: 12px; background: var(--card); flex-wrap: wrap; }
+.pointsrow .who { flex: 1 1 160px; min-width: 0; }
+.pointsselect { flex: 0 1 auto; font-size: 1.1rem; max-width: 100%; }
+@media (max-width: 480px) {
+  .pointsselect { flex-basis: 100%; }
+}
 
 /* Gleichstand per Los/Münze (Standard- und SGA-Wahlen) */
 .tiebreak { border: 1px dashed var(--line); border-radius: 12px; padding: .8rem; margin: .6rem 0; }
@@ -345,11 +348,14 @@ form:not(.inline):not(.row) > button.btn:not(.big) { margin-top: 1rem; }
   grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: .5rem; max-width: 700px; }
 .codegrid li { border: 1px solid var(--line); border-radius: 8px; padding: .5rem; font-size: 1.1rem; }
 
-/* Fester Einstiegs-QR unten rechts (Ecke, klein - Hauptfläche bleibt für den Code-QR) */
-.beamer-corner { position: fixed; right: 1rem; bottom: 1rem; display: flex; align-items: center; gap: .6rem;
-  background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: .6rem .8rem; max-width: 220px; }
-.beamer-corner img { width: 90px; height: 90px; flex: none; }
-.beamer-corner p { margin: 0; font-size: .8rem; }
+/* Fester Einstiegs-QR unten rechts (Ecke, klein - Hauptfläche bleibt für den Code-QR).
+   Größenveränderbar per CSS resize (am Laptop kleiner, am Beamer größer) - keine eigene JS-Logik nötig,
+   der Browser zeigt dafür von selbst einen Ziehgriff unten rechts in der Box. */
+.beamer-corner { position: fixed; right: 1rem; bottom: 1rem; background: var(--card); border: 1px solid var(--line);
+  border-radius: 12px; padding: .6rem .8rem; width: 200px; height: 260px; min-width: 120px; min-height: 140px;
+  max-width: 70vw; max-height: 70vh; resize: both; overflow: auto; }
+.beamer-corner img { width: 100%; height: auto; display: block; }
+.beamer-corner p { margin: .4rem 0 0; font-size: .8rem; }
 
 /* In-Browser-Kamera-Scanner (SGA-Einstiegsseite) */
 .scan-area { max-width: 420px; margin: 0 auto; }

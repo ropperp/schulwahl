@@ -5,6 +5,7 @@
 <section id="beamer-root" class="card center" data-election-id="{{ e.id }}" data-list-mode="{{ 1 if list_mode else 0 }}"
         data-phase="{{ status if status != 'planned' else ('planned:ready' if part.total > 0 and part.scanned >= part.total else 'planned:waiting') }}">
   <h1>{{ e.name }}</h1>
+  <button type="button" id="wakelock-btn" class="btn small" hidden>🔆 Bildschirm wach halten: aus</button>
   {% if status != 'ended' %}
     {% if list_mode %}
       <h2>Restliche Zugänge zum Eintippen</h2>

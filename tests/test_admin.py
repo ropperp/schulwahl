@@ -91,6 +91,30 @@ def test_invalid_time_window_rejected(client):
     assert r.status_code == 400
 
 
+def test_overview_and_dashboard_auto_refresh_while_planned_or_running(client, db):
+    """Damit eine verschobene Startzeit nicht erst nach manuellem Neuladen sichtbar wird (Status ist ohnehin
+    rein zeitbasiert - hier geht es nur um die Anzeige im Browser, nicht die Berechnung selbst)."""
+    token = admin_login(client)
+    start = utcnow() + timedelta(days=1)
+    r = client.post("/admin/elections", data={
+        "csrf_token": token, "name": "Refresh-Test", "start_at": input_local(start),
+        "end_at": input_local(start + timedelta(hours=8)), "standard_races": "1", "departments": "A"})
+    eid = r.headers["location"].split("/")[-1]
+
+    r = client.get(f"/admin/elections/{eid}")
+    assert 'http-equiv="refresh"' in r.text
+    r = client.get(f"/admin/elections/{eid}/dashboard")
+    assert 'http-equiv="refresh"' in r.text
+
+    e = db.scalar(select(Election).where(Election.id == int(eid)))
+    e.closed_at = utcnow() - timedelta(minutes=1)
+    e.start_at = utcnow() - timedelta(hours=2)
+    e.end_at = utcnow() - timedelta(hours=1)
+    db.commit()
+    r = client.get(f"/admin/elections/{eid}")
+    assert 'http-equiv="refresh"' not in r.text  # beendet: kein Grund mehr für automatisches Neuladen
+
+
 def test_structure_locked_after_start(client, db, election):
     token = admin_login(client)
     race = election.races[0]

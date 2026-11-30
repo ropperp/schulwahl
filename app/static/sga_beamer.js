@@ -77,4 +77,34 @@
       .catch(function () { window.setTimeout(poll, 3000); });
   }
   window.setTimeout(poll, 1500);
+
+  // Bildschirm wach halten (Wake Lock API) - rein optional, der Beamer funktioniert auch ohne.
+  var wakeBtn = document.getElementById("wakelock-btn");
+  if (wakeBtn && "wakeLock" in navigator) {
+    var sentinel = null;
+
+    function setLabel(on) {
+      wakeBtn.textContent = on ? "🔆 Bildschirm wach halten: an" : "🔆 Bildschirm wach halten: aus";
+      wakeBtn.classList.toggle("primary", on);
+    }
+
+    function release() {
+      if (sentinel) { sentinel.release().catch(function () {}); sentinel = null; }
+      setLabel(false);
+    }
+
+    function acquire() {
+      navigator.wakeLock.request("screen").then(function (s) {
+        sentinel = s;
+        setLabel(true);
+        sentinel.addEventListener("release", function () { sentinel = null; setLabel(false); });
+      }).catch(function () { setLabel(false); });
+    }
+
+    wakeBtn.hidden = false;
+    wakeBtn.addEventListener("click", function () { sentinel ? release() : acquire(); });
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "visible" && wakeBtn.classList.contains("primary") && !sentinel) acquire();
+    });
+  }
 })();
