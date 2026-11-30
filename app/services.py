@@ -1,4 +1,5 @@
 """Fachlogik: Codes, Wahlstatus, Stimmabgabe, Auswertung."""
+import json
 import random
 import re
 import secrets
@@ -378,17 +379,95 @@ def token_participation(db: Session, election: Election) -> dict:
     return {"total": total, "scanned": scanned, "used": voted, "percent": pct, "departments": []}
 
 
-def decide_points(rows: list[dict]) -> list[dict]:
-    """Platzierungen nach Punktesumme, absteigend. Gleichstand wird nur markiert, nie automatisch aufgelöst.
+def parse_tie_break(race: Race) -> dict[int, list[int]]:
+    """Liest `Race.tie_break_order` (JSON-Text) als {Stimmen- oder Punktewert: [Kandidat-IDs in entschiedener
+    Reihenfolge, Sieger/in zuerst]}. Ungültiger/leerer Inhalt zählt als "nichts entschieden"."""
+    if not race.tie_break_order:
+        return {}
+    try:
+        raw = json.loads(race.tie_break_order)
+        return {int(k): [int(c) for c in v] for k, v in raw.items()}
+    except (ValueError, TypeError, AttributeError):
+        return {}
 
-    `Race.tiebreak_rule` ist als Erweiterungspunkt vorgesehen, um später eine Regel hier einzuhängen.
+
+def set_tie_break(race: Race, value: int, order_ids: list[int]) -> None:
+    """Trägt die Los-/Münze-Entscheidung der Wahlleitung für eine Gleichstand-Gruppe ein (oder ersetzt sie)."""
+    data = parse_tie_break(race)
+    data[value] = order_ids
+    race.tie_break_order = json.dumps({str(k): v for k, v in data.items()})
+
+
+def clear_tie_break(race: Race, value: int) -> None:
+    """Nimmt eine Los-Entscheidung zurück."""
+    data = parse_tie_break(race)
+    data.pop(value, None)
+    race.tie_break_order = json.dumps({str(k): v for k, v in data.items()})
+
+
+def unresolved_tie_groups(rows: list[dict], value_key: str, tie_break: dict[int, list[int]]) -> list[dict]:
+    """Gruppen mit (noch) ungelöstem Gleichstand - für die Los-Eingabemaske im Dashboard.
+
+    Eine Gruppe gilt als bereits gelöst, wenn `tie_break` für ihren Wert genau dieselben Kandidat/innen enthält
+    (unabhängig von der Reihenfolge) - sonst (z. B. nach nachträglicher Kandidatenänderung) bleibt sie offen.
     """
     groups: dict[int, list] = {}
     for r in rows:
+        if value_key == "votes" and r["votes"] <= 0:
+            continue
+        groups.setdefault(r[value_key], []).append(r["candidate"])
+    out = []
+    for v, cands in groups.items():
+        if len(cands) <= 1:
+            continue
+        if v in tie_break and set(tie_break[v]) == {c.id for c in cands}:
+            continue
+        out.append({"value": v, "candidates": cands})
+    return sorted(out, key=lambda g: -g["value"])
+
+
+def resolved_tie_groups(rows: list[dict], value_key: str, tie_break: dict[int, list[int]]) -> list[dict]:
+    """Bereits per Los entschiedene Gleichstände - für eine transparente Anzeige samt "Zurücksetzen"."""
+    groups: dict[int, list] = {}
+    for r in rows:
+        if value_key == "votes" and r["votes"] <= 0:
+            continue
+        groups.setdefault(r[value_key], []).append(r["candidate"])
+    out = []
+    for v, cands in groups.items():
+        if len(cands) > 1 and v in tie_break and set(tie_break[v]) == {c.id for c in cands}:
+            by_id = {c.id: c for c in cands}
+            out.append({"value": v, "order": [by_id[cid] for cid in tie_break[v]]})
+    return sorted(out, key=lambda g: -g["value"])
+
+
+def _apply_tie_break(groups: list[tuple[int, list]], tie_break: dict[int, list[int]]) -> list[tuple[int, list]]:
+    """Löst Gruppen auf, für die eine Los-Entscheidung vorliegt: macht aus (10, [A, B]) (Gleichstand) zwei
+    Einzelgruppen (10, [A]), (10, [B]) in der entschiedenen Reihenfolge - der Rest der Platzierungslogik merkt
+    den Unterschied dann nicht."""
+    out = []
+    for v, cands in groups:
+        if len(cands) > 1 and v in tie_break and set(tie_break[v]) == {c.id for c in cands}:
+            by_id = {c.id: c for c in cands}
+            out.extend((v, [by_id[cid]]) for cid in tie_break[v])
+        else:
+            out.append((v, cands))
+    return out
+
+
+def decide_points(rows: list[dict], tie_break: dict[int, list[int]] | None = None) -> list[dict]:
+    """Platzierungen nach Punktesumme, absteigend. Gleichstand wird nur markiert, nie automatisch aufgelöst -
+
+    außer die Wahlleitung hat ihn per Los/Münze entschieden (`tie_break`, siehe `set_tie_break`/`parse_tie_break`).
+    `Race.tiebreak_rule` bleibt als Erweiterungspunkt für eine spätere automatische Regel vorgesehen.
+    """
+    tie_break = tie_break or {}
+    groups: dict[int, list] = {}
+    for r in rows:
         groups.setdefault(r["points"], []).append(r["candidate"])
+    ordered = _apply_tie_break([(pts, groups[pts]) for pts in sorted(groups, reverse=True)], tie_break)
     placements, rank = [], 1
-    for pts in sorted(groups, reverse=True):
-        cands = groups[pts]
+    for pts, cands in ordered:
         placements.append({"rank": rank, "points": pts, "candidates": cands, "tie": len(cands) > 1})
         rank += len(cands)
     return placements
@@ -434,16 +513,20 @@ def participation(db: Session, election: Election) -> dict:
     return {"departments": departments, "groups": groups, "total": total, "used": used, "percent": pct(used, total)}
 
 
-def decide(rows: list[dict], runoff_kind: str = "") -> dict:
-    """Platz 1 = Sprecher/in, Platz 2 = Stellvertreter/in. Eine Stichwahl ist nur bei Gleichstand nötig.
+def decide(rows: list[dict], runoff_kind: str = "", tie_break: dict[int, list[int]] | None = None) -> dict:
+    """Platz 1 = Sprecher/in, Platz 2 = Stellvertreter/in. Eine Stichwahl ist nur bei Gleichstand nötig -
 
+    außer die Wahlleitung hat ihn per Los/Münze entschieden (`tie_break`, siehe `set_tie_break`/`parse_tie_break`);
+    dann wird so gerechnet, als hätten die Betroffenen von Anfang an unterschiedlich viele Stimmen gehabt.
     Nur Kandidat/innen mit mindestens einer Stimme können einen Platz bekommen.
     """
+    tie_break = tie_break or {}
     by_votes: dict[int, list] = {}
     for r in rows:
         if r["votes"] > 0:
             by_votes.setdefault(r["votes"], []).append(r["candidate"])
-    ordered = [by_votes[v] for v in sorted(by_votes, reverse=True)]
+    resolved = _apply_tie_break([(v, by_votes[v]) for v in sorted(by_votes, reverse=True)], tie_break)
+    ordered = [cands for _, cands in resolved]
     out = {"winner": None, "deputy": None, "runoff_first": [], "runoff_second": [], "deputy_pending": False,
            "leaders": ordered[0] if ordered else []}
     if not ordered:
@@ -543,13 +626,14 @@ def compute_results(db: Session, election: Election) -> list[dict]:
 
     results = []
     for race in races:
+        tie_break = parse_tie_break(race)
         if race.voting_mode == "points":
             rows = [{"candidate": c, "points": point_sums.get((race.id, c.id), 0)} for c in race.candidates]
             rows.sort(key=lambda r: (-r["points"], r["candidate"].name.lower()))
             n = len(race.candidates)
             total_rows = db.scalar(select(func.count()).select_from(Vote).where(Vote.race_id == race.id)) or 0
             ballots_cast = total_rows // n if n else 0
-            placements = decide_points(rows)
+            placements = decide_points(rows, tie_break)
             results.append({
                 "race": race,
                 "department": None,
@@ -561,6 +645,8 @@ def compute_results(db: Session, election: Election) -> list[dict]:
                 "consistent": ballots_cast == (tok_part["used"] if tok_part else 0),
                 "tie": any(p["tie"] for p in placements),
                 "decision": race.runoff_decision,
+                "tie_groups": unresolved_tie_groups(rows, "points", tie_break),
+                "tie_break_resolved": resolved_tie_groups(rows, "points", tie_break),
             })
             continue
         rows = [{"candidate": c, "votes": counts.get((race.id, c.id), 0)} for c in race.candidates]
@@ -569,7 +655,7 @@ def compute_results(db: Session, election: Election) -> list[dict]:
         invalid = counts.get((race.id, None), 0)
         for r in rows:
             r["percent"] = round(100 * r["votes"] / valid, 1) if valid else 0.0
-        decision = decide(rows, race.runoff_kind)
+        decision = decide(rows, race.runoff_kind, tie_break)
         if election.source == "manual":
             expected = valid + invalid  # keine Codes: die eingetragene Stimmenzahl ist per Definition "erwartet"
         else:
@@ -587,6 +673,8 @@ def compute_results(db: Session, election: Election) -> list[dict]:
             "consistent": valid + invalid == expected,
             "tie": len(decision["leaders"]) > 1,
             "decision": race.runoff_decision,
+            "tie_groups": unresolved_tie_groups(rows, "votes", tie_break),
+            "tie_break_resolved": resolved_tie_groups(rows, "votes", tie_break),
             **advice,
             **decision,
         })

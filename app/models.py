@@ -32,8 +32,11 @@ class Election(Base):
     source: Mapped[str] = mapped_column(String(10), default="live", server_default="live")
     # "standard": Schulsprecher/Abteilungssprecher mit Codes. "sga": SGA-Punktewahl mit Einmal-Tokens (keine Abteilungen)
     kind: Mapped[str] = mapped_column(String(20), default="standard", server_default="standard")
-    # Nur bei kind == "sga": "live" (Konferenz, Beamer) oder "envelope" (über den Tag verteilt, Kuvert-Zettel)
+    # Nur bei kind == "sga": "live" (Konferenz, Beamer), "envelope" (Kuvert-Zettel) oder "desk" (Wahlbüro-Tablet)
     token_mode: Mapped[str] = mapped_column(String(20), default="", server_default="")
+    # Ob das freie "Klasse"-Feld bei Kandidat/innen angezeigt wird - aus bei SGA-Wahlen (Lehrkräfte haben keine
+    # Klasse), sonst per Schalter auf der Kandidat/innen-Seite abschaltbar (z. B. für andere Personengruppen ohne Klasse)
+    show_class: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
     departments: Mapped[list["Department"]] = relationship(
@@ -53,6 +56,10 @@ class Department(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     election_id: Mapped[int] = mapped_column(ForeignKey("elections.id"), index=True)
     name: Mapped[str] = mapped_column(String(100))
+    # Automatisch angelegter Platzhalter für Wahlen OHNE echte Abteilungen (z. B. Personengruppen ohne
+    # Abteilungszuordnung, nur nach Klasse/Gruppe verteilte Codes) - dient nur als Ziel für Codes, bekommt nie
+    # einen eigenen Abteilungssprecher-Wahlgang. Vermeidet eine Schema-Änderung an `Code.department_id` (bleibt NOT NULL).
+    is_general: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
     election: Mapped[Election] = relationship(back_populates="departments")
 
@@ -77,6 +84,9 @@ class Race(Base):
     points_start: Mapped[int] = mapped_column(Integer, default=6, server_default="6")
     # Regel bei Punktegleichstand - noch offen ("" = keine automatische Entscheidung, Erweiterungspunkt für später)
     tiebreak_rule: Mapped[str] = mapped_column(String(30), default="", server_default="")
+    # Von der Wahlleitung per Los/Münze entschiedene Gleichstände: JSON {"<Stimmen-oder-Punktewert>": [Kandidat-IDs
+    # in entschiedener Reihenfolge, Sieger/in zuerst]}. Nie automatisch befüllt, siehe services.decide()/decide_points().
+    tie_break_order: Mapped[str] = mapped_column(String(1000), default="", server_default="")
 
     election: Mapped[Election] = relationship(back_populates="races")
     department: Mapped[Department | None] = relationship()

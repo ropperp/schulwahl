@@ -221,7 +221,7 @@ def new_sga_form(request: Request, _=Depends(require_staff)):
 def create_sga(request: Request, form=Depends(staff_form), db: Session = Depends(get_db)):
     """Legt eine SGA-Wahl mit genau einem Punktewahl-Wahlgang an."""
     name = str(form.get("name", "")).strip()
-    token_mode = "live" if form.get("token_mode") == "live" else "envelope"
+    token_mode = str(form.get("token_mode", "")) if form.get("token_mode") in ("live", "desk") else "envelope"
     try:
         points_start = int(str(form.get("points_start", "6")))
     except ValueError:
@@ -250,7 +250,7 @@ def create_sga(request: Request, form=Depends(staff_form), db: Session = Depends
     if error:
         return render(request, "admin_new_sga.html", 400, error=error,
                       start=form.get("start_at", ""), end=form.get("end_at", ""))
-    e = Election(name=name, start_at=start, end_at=end, kind="sga", token_mode=token_mode)
+    e = Election(name=name, start_at=start, end_at=end, kind="sga", token_mode=token_mode, show_class=False)
     db.add(e)
     db.flush()
     e.races.append(Race(election_id=e.id, title="SGA-Lehrervertreter/in", voting_mode="points",
@@ -288,8 +288,8 @@ def make_tokens(request: Request, election_id: int, form=Depends(staff_form), db
     batch = generate_tokens(db, e, count)
     audit(db, request, "tokens_created", f"{e.name}: {count}")
     db.commit()
-    if e.token_mode == "live":
-        flash(request, f"{count} Zugänge erzeugt. Weiter zur Beamer-Anzeige.")
+    if e.token_mode in ("live", "desk"):
+        flash(request, f"{count} Zugänge erzeugt. Weiter zur Beamer-/Tablet-Anzeige.")
         return go(f"/admin/elections/{e.id}/beamer")
     flash(request, f"{count} Zugänge erzeugt. Das PDF wird geöffnet.")
     return go(f"/admin/elections/{e.id}/tokens.pdf?batch={batch}")

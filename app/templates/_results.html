@@ -2,6 +2,35 @@
 
 {% macro cand(c, small=False) %}{% if c.image_id %}<img class="avatar {{ 'sm' if small }}" src="/media/candidate/{{ c.id }}" alt="">{% endif %}{{ c.name }}{% endmacro %}
 
+{% macro tie_break_form(race_id, group, token) %}
+<form method="post" action="/admin/races/{{ race_id }}/tie-break" class="tiebreak">
+  <input type="hidden" name="csrf_token" value="{{ token }}">
+  <input type="hidden" name="value" value="{{ group.value }}">
+  <p class="muted small">Alternative zur Stichwahl: Gleichstand per Los/Münze entschieden? Für jede Person den
+    erlosten Platz eintragen (1 = gewonnen):</p>
+  {% for c in group.candidates %}
+  <label class="row gap"><span class="who">{{ c.name }}</span>
+    <select name="rank_{{ c.id }}" class="tiebreakselect" required>
+      <option value="">Platz wählen</option>
+      {% for i in range(1, group.candidates|length + 1) %}<option value="{{ i }}">{{ i }}.</option>{% endfor %}
+    </select>
+  </label>
+  {% endfor %}
+  <button class="btn" type="submit">Los-Entscheidung eintragen</button>
+</form>
+{% endmacro %}
+
+{% macro tie_break_resolved_note(race_id, resolved, token) %}
+{% for g in resolved %}
+<p class="muted small">🎲 Gleichstand wurde per Los entschieden - Reihenfolge: {{ g.order|map(attribute='name')|join(' vor ') }}.
+  <form method="post" action="/admin/races/{{ race_id }}/tie-break" class="inline">
+    <input type="hidden" name="csrf_token" value="{{ token }}"><input type="hidden" name="value" value="{{ g.value }}">
+    <input type="hidden" name="clear" value="1">
+    <button class="btn ghost small" type="submit">Zurücknehmen</button>
+  </form></p>
+{% endfor %}
+{% endmacro %}
+
 {% macro results_block(results, e=None, token=None) %}
 {% for r in results %}
 <section class="card">
@@ -58,6 +87,12 @@
     {% if runoff_yes and r.plan_kind == 'deputy' and r.deputy %}<p>🥈 Stellvertreter/in: <strong>{{ cand(r.deputy, True) }}</strong></p>{% endif %}
     {% if not r.winner and not r.runoff_first and not runoff_yes %}<p class="muted">Keine gültigen Stimmen.</p>{% endif %}
   </div>
+  {% if token %}
+    {{ tie_break_resolved_note(r.race.id, r.tie_break_resolved, token) }}
+    {% if r.tie_groups and e and not e.results_public %}
+    {% for group in r.tie_groups %}{{ tie_break_form(r.race.id, group, token) }}{% endfor %}
+    {% endif %}
+  {% endif %}
   <table class="bars">
     {% for row in r.rows %}
     <tr>
@@ -75,7 +110,7 @@
 {% endfor %}
 {% endmacro %}
 
-{% macro points_results_block(results) %}
+{% macro points_results_block(results, e=None, token=None) %}
 {% for r in results %}
 <section class="card">
   <h2>{{ r.race.title }}</h2>
@@ -87,6 +122,12 @@
       {% if p.tie %}<span class="muted small">- Gleichstand, Entscheidung noch offen</span>{% endif %}</p>
   </div>
   {% endfor %}
+  {% if token %}
+    {{ tie_break_resolved_note(r.race.id, r.tie_break_resolved, token) }}
+    {% if r.tie_groups and e and not e.results_public %}
+    {% for group in r.tie_groups %}{{ tie_break_form(r.race.id, group, token) }}{% endfor %}
+    {% endif %}
+  {% endif %}
   <table class="bars">
     {% for row in r.rows %}
     <tr><td class="name">{{ cand(row.candidate, True) }}</td><td></td><td class="num">{{ row.points }} Punkte</td></tr>

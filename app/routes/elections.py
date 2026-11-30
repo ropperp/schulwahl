@@ -14,8 +14,9 @@ from ..db import get_db
 from ..models import Candidate, Department, Election, Image, Race, User, Vote
 from ..pdfs import official_protocol_pdf, protocol_pdf
 from ..security import admin_form, audit, require_staff, staff_form
-from ..services import (STATUS_LABEL, compute_results, delete_election, election_status, name_problem, participation,
-                        set_manual_results, short_name, token_participation)
+from ..services import (STATUS_LABEL, clear_tie_break, compute_results, delete_election, election_status,
+                        name_problem, participation, set_manual_results, set_tie_break, short_name,
+                        token_participation)
 from ..timeutil import parse_local, utcnow
 from ..web import flash, render
 from .common import (get_election, go, not_found, read_import_file, store_image)
@@ -57,9 +58,7 @@ def create(request: Request, form=Depends(staff_form), db: Session = Depends(get
         error = "Bitte Start und Ende angeben."
     elif end <= start:
         error = "Das Ende muss nach dem Start liegen."
-    elif not dept_names:
-        error = "Mindestens eine Abteilung angeben."
-    elif len(set(n.lower() for n in dept_names)) != len(dept_names):
+    elif dept_names and len(set(n.lower() for n in dept_names)) != len(dept_names):
         error = "Abteilungsnamen müssen unterschiedlich sein."
     parsed = None
     if not error:
@@ -75,13 +74,15 @@ def create(request: Request, form=Depends(staff_form), db: Session = Depends(get
     source = "manual" if form.get("source") == "manual" else "live"
     e = Election(name=name, start_at=start, end_at=end, source=source,
                  code_mode="class" if form.get("code_mode") == "class" else "department")
-    e.departments = [Department(name=n) for n in dept_names]
+    # Ohne eingetragene Abteilungen (z. B. Personengruppe ohne Abteilungszuordnung, nur Kuvert/Klassen-Verteilung):
+    # ein Platzhalter als Codes-Ziel, aber kein eigener Abteilungssprecher-Wahlgang dafür (siehe Department.is_general).
+    e.departments = [Department(name=n) for n in dept_names] if dept_names else [Department(name="Allgemein", is_general=True)]
     db.add(e)
     db.flush()
     audit(db, request, "election_created", name)
     if form.get("standard_races"):
         e.races.append(Race(title="Schulsprecher/in", position=0))
-        for i, d in enumerate(e.departments, start=1):
+        for i, d in enumerate((d for d in e.departments if not d.is_general), start=1):
             e.races.append(Race(title="Abteilungssprecher/in", department_id=d.id, position=i))
     if parsed:
         stats = candidate_io.apply(db, e, parsed)
@@ -283,6 +284,51 @@ def runoff_decision(request: Request, race_id: int, form=Depends(staff_form), db
     return go(f"/admin/elections/{e.id}/dashboard#race-{race.id}")
 
 
+@router.post("/races/{race_id}/tie-break")
+def tie_break(request: Request, race_id: int, form=Depends(staff_form), db: Session = Depends(get_db)):
+    """Trägt eine Los-/Münze-Entscheidung der Wahlleitung für eine Gleichstand-Gruppe ein (Alternative zur
+    Stichwahl - vor allem bei der SGA-Punktewahl, wo es keine Stichwahl gibt). Gesperrt, solange veröffentlicht."""
+    race = db.get(Race, race_id) or not_found()
+    e = get_election(db, race.election_id)
+    try:
+        value = int(str(form.get("value", "")))
+    except ValueError:
+        raise HTTPException(400, "Ungültige Eingabe")
+    if election_status(e) != "ended":
+        flash(request, "Über einen Gleichstand kann erst nach Ende der Wahl entschieden werden.", "error")
+    elif e.results_public:
+        flash(request, "Das Ergebnis ist veröffentlicht. Zum Ändern zuerst die Veröffentlichung zurücknehmen.", "error")
+    elif str(form.get("clear", "")) == "1":
+        clear_tie_break(race, value)
+        audit(db, request, "tie_break_cleared", f"{e.name} / {race.title}: {value}")
+        db.commit()
+        flash(request, "Los-Entscheidung zurückgenommen.")
+    else:
+        candidates = {c.id: c for c in race.candidates}
+        ranks: dict[int, int] = {}
+        for key, raw in form.items():
+            if not key.startswith("rank_"):
+                continue
+            cid = int(key.removeprefix("rank_"))
+            if cid not in candidates or not str(raw).strip():
+                continue
+            try:
+                ranks[cid] = int(str(raw))
+            except ValueError:
+                raise HTTPException(400, "Ungültige Eingabe")
+        if sorted(ranks.values()) != list(range(1, len(ranks) + 1)):
+            flash(request, "Bitte jeder Person einen eigenen Platz (1, 2, 3, ...) ohne Lücken oder Dopplungen geben.",
+                 "error")
+        else:
+            order_ids = [cid for cid, _ in sorted(ranks.items(), key=lambda kv: kv[1])]
+            set_tie_break(race, value, order_ids)
+            names = ", ".join(candidates[cid].name for cid in order_ids)
+            audit(db, request, "tie_break_set", f"{e.name} / {race.title}: {value} -> {names}")
+            db.commit()
+            flash(request, "Los-Entscheidung eingetragen.")
+    return go(f"/admin/elections/{e.id}/dashboard#race-{race.id}")
+
+
 def runoff_departments(e: Election, results: list[dict]) -> list[Department]:
     """Abteilungen, die an den Stichwahlen teilnehmen: alle, sobald ein Wahlgang für alle gilt, sonst nur die betroffenen."""
     if any(r["race"].department_id is None for r in results):
@@ -300,7 +346,7 @@ def _build_runoff(db: Session, e: Election, results: list[dict], name: str) -> E
     """Legt EINE neue (geplante) Wahl mit den Stichwahl-Wahlgängen an. Wahlgänge einer Abteilung gelten nur für diese."""
     start = utcnow() + timedelta(hours=1)
     new = Election(name=name, start_at=start, end_at=start + timedelta(hours=8), code_mode=e.code_mode)
-    new.departments = [Department(name=d.name) for d in runoff_departments(e, results)]
+    new.departments = [Department(name=d.name, is_general=d.is_general) for d in runoff_departments(e, results)]
     db.add(new)
     db.flush()
     new_dept = {d.name: d for d in new.departments}

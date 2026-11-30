@@ -275,6 +275,16 @@ details.inlinedet { display: inline-block; position: relative; }
 details.inlinedet summary { list-style: none; cursor: pointer; } details.inlinedet summary::-webkit-details-marker { display: none; }
 details[open].inlinedet > form { position: absolute; right: 0; z-index: 5; min-width: 280px; background: var(--card);
   border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-top: 6px; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
+
+/* i-Punkt: kurze Erklärung zu einem Begriff, auf- und zuklappbar ohne JavaScript */
+details.infodot { display: inline-block; position: relative; vertical-align: middle; }
+details.infodot summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+  width: 1.2em; height: 1.2em; border-radius: 50%; background: var(--line); color: var(--muted); font-size: .8rem;
+  font-weight: 700; font-style: italic; }
+details.infodot summary::-webkit-details-marker { display: none; }
+details[open].infodot > p { position: absolute; left: 0; top: calc(100% + 4px); z-index: 5; width: 260px; max-width: 80vw;
+  background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 0;
+  box-shadow: 0 8px 24px rgba(0,0,0,.25); font-size: .85rem; }
 .editform label { margin: .4rem 0; font-size: .9rem; }
 .addcand { border-top: 1px solid var(--line); padding-top: .8rem; }
 .grid3b { display: grid; grid-template-columns: 2fr 1fr 2fr; gap: 12px; margin-bottom: .6rem; }
@@ -323,6 +333,10 @@ form:not(.inline):not(.row) > button.btn:not(.big) { margin-top: 1rem; }
   border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
 .pointsrow .who { flex: 1 1 auto; }
 .pointsselect { flex: none; font-size: 1.1rem; }
+
+/* Gleichstand per Los/Münze (Standard- und SGA-Wahlen) */
+.tiebreak { border: 1px dashed var(--line); border-radius: 12px; padding: .8rem; margin: .6rem 0; }
+.tiebreak .who { flex: 1 1 auto; }
 
 /* Beamer (SGA-Live-Modus) */
 .beamer-qr { width: min(70vw, 420px); height: auto; }
