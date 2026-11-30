@@ -6,7 +6,11 @@
 <section id="wait-root" class="card center" data-token="{{ token }}">
   <div class="bigicon">⏳</div>
   <h1>Bitte warten</h1>
+  {% if election.token_mode in ('envelope', 'desk') %}
+  <p>{{ election.name }} - die Wahl beginnt um <strong>{{ election.start_at|local }}</strong>.</p>
+  {% else %}
   <p>{{ election.name }} - die Wahlleitung hat die Wahl noch nicht gestartet.</p>
+  {% endif %}
   <p class="muted small">Dein Zugang ist bereits erfasst (<span id="wait-scanned">{{ part.scanned }}</span> /
     <span id="wait-total">{{ part.total }}</span>). Diese Seite geht automatisch weiter, sobald die Wahlleitung
     startet - bitte offen lassen.</p>
