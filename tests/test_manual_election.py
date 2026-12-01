@@ -101,6 +101,7 @@ def test_manual_election_publish_and_runoff_creates_live_election(client, db):
 
     r = client.post(f"/admin/elections/{election_id}/publish", data={"csrf_token": token})
     assert r.status_code == 303
+    db.expire_all()
     e = db.get(Election, election_id)
     assert e.results_public is True
 

@@ -1,5 +1,7 @@
 // Wartezimmer (Live-/Wahlbüro-Modus einer Standardwahl): Hintergrund-Polling statt sichtbarem Meta-Refresh.
-// Sobald die Wahl startet, wird automatisch zum Stimmzettel weitergeleitet (GET /c/{code}).
+// Sobald die Wahl startet, wird automatisch zum Stimmzettel weitergeleitet (GET /c/{code}?resume=1). `resume=1`
+// kennzeichnet diese automatische Weiterleitung als vertrauenswürdige Fortsetzung (kein echter Zweit-Scan) -
+// siehe `routes/vote.py` `index_with_code`.
 (function () {
   "use strict";
   var root = document.getElementById("wait-root");
@@ -13,7 +15,7 @@
       .then(function (d) {
         if (!d) { window.setTimeout(poll, 4000); return; }
         if (d.status !== "planned") {
-          window.location.href = "/c/" + encodeURIComponent(code);
+          window.location.href = "/c/" + encodeURIComponent(code) + "?resume=1";
           return;
         }
         window.setTimeout(poll, 2000);

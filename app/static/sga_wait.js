@@ -1,6 +1,8 @@
 // Wartezimmer (SGA-Live-Modus): Hintergrund-Polling statt sichtbarem Meta-Refresh.
-// Sobald die Wahl startet, wird automatisch zum Stimmzettel weitergeleitet (GET /t/{token}, funktioniert
-// unabhängig davon, ob der Zugang ursprünglich per Scan oder per manueller Eingabe erfasst wurde).
+// Sobald die Wahl startet, wird automatisch zum Stimmzettel weitergeleitet (GET /t/{token}?resume=1, funktioniert
+// unabhängig davon, ob der Zugang ursprünglich per Scan oder per manueller Eingabe erfasst wurde). `resume=1`
+// kennzeichnet diese automatische Weiterleitung als vertrauenswürdige Fortsetzung (kein echter Zweit-Scan) -
+// siehe `routes/sga.py` `_enter_with_token`.
 (function () {
   "use strict";
   var root = document.getElementById("wait-root");
@@ -14,7 +16,7 @@
       .then(function (d) {
         if (!d) { window.setTimeout(poll, 4000); return; }
         if (d.status !== "planned") {
-          window.location.href = "/t/" + encodeURIComponent(token);
+          window.location.href = "/t/" + encodeURIComponent(token) + "?resume=1";
           return;
         }
         var scannedEl = document.getElementById("wait-scanned");

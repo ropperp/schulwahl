@@ -128,6 +128,30 @@ def test_scanning_an_unknown_token_also_reopens_the_scanner(client, db, sga_elec
     assert "scan-btn" in r.text
 
 
+def test_second_scan_of_the_same_not_yet_voted_token_is_rejected_immediately(client, db, sga_election):
+    """Zwei Geräte erwischen denselben, noch vom Beamer angezeigten QR-Code, bevor dieser auf den nächsten Code
+    wechselt - keines von beiden hat schon abgestimmt. Der zweite Scan muss das SOFORT erkennen (bevor die
+    Kandidat/innen überhaupt angezeigt werden), nicht erst beim Abschicken."""
+    tok = make_tokens(db, sga_election, 1)[0]
+    r1 = client.get(f"/t/{tok}")  # Gerät 1 scannt
+    assert r1.status_code == 200 and "SGA-Punktewahl" in r1.text
+
+    r2 = client.get(f"/t/{tok}")  # Gerät 2 scannt denselben Code kurz danach - noch bevor jemand abgestimmt hat
+    assert r2.status_code == 400
+    assert "schon von jemand anderem eingescannt" in r2.text
+    assert 'data-autostart="1"' in r2.text
+    assert "SGA-Punktewahl" not in r2.text  # keine Kandidat/innen-Auflistung
+
+
+def test_resume_bypasses_the_already_scanned_check(client, db, sga_election):
+    """`?resume=1` (Weiterleitung aus dem Wartezimmer, siehe static/sga_wait.js) ist keine zweite Person und
+    darf trotz schon gesetztem `used` weiter zum Stimmzettel."""
+    tok = make_tokens(db, sga_election, 1)[0]
+    client.get(f"/t/{tok}")
+    r = client.get(f"/t/{tok}?resume=1")
+    assert r.status_code == 200 and "SGA-Punktewahl" in r.text
+
+
 def test_submit_conflict_reopens_scanner_not_just_the_first_scan(client, db, sga_election):
     """Zwei Personen scannen (fast) gleichzeitig denselben Code und füllen BEIDE den Stimmzettel aus (der Konflikt
     fällt also nicht schon beim Scannen auf, sondern erst beim Abschicken) - auch dann soll die zweite Person
@@ -322,7 +346,7 @@ def test_live_mode_waits_until_started_then_opens_ballot(client, db):
 
     e.start_at = utcnow()
     db.commit()
-    r = client.get(f"/t/{tok}")
+    r = client.get(f"/t/{tok}?resume=1")  # wie static/sga_wait.js: Weiterleitung aus dem Wartezimmer, kein Zweit-Scan
     assert r.status_code == 200 and "SGA-Punktewahl" in r.text
 
 

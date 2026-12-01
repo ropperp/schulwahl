@@ -171,6 +171,30 @@ def test_wait_status_rejects_unknown_code(client):
     assert r.status_code == 400 and r.json() == {"error": "notfound"}
 
 
+def test_second_scan_of_the_same_claimed_code_is_rejected_immediately(client, db):
+    """Zwei Geräte erwischen denselben, noch vom Beamer angezeigten QR-Code, bevor dieser auf den nächsten
+    Code wechselt - analog zur SGA-Punktewahl (siehe test_sga.py), nur mit `Code.claimed` statt `Token.used`."""
+    e, dept, race = _running_desk_election(db)
+    generate_codes(db, e, dept, 1)
+    code = db.scalar(select(Code).where(Code.election_id == e.id)).code
+
+    r1 = client.get(f"/c/{code}")
+    assert r1.status_code == 200 and 'name="race_' in r1.text
+
+    r2 = client.get(f"/c/{code}")
+    assert r2.status_code == 400
+    assert "schon von jemand anderem eingescannt" in r2.text
+
+
+def test_resume_bypasses_the_already_claimed_check(client, db):
+    e, dept, race = _running_desk_election(db)
+    generate_codes(db, e, dept, 1)
+    code = db.scalar(select(Code).where(Code.election_id == e.id)).code
+    client.get(f"/c/{code}")
+    r = client.get(f"/c/{code}?resume=1")
+    assert r.status_code == 200 and 'name="race_' in r.text
+
+
 def test_desk_code_can_still_vote_after_claim(client, db):
     e, dept, race = _running_desk_election(db)
     generate_codes(db, e, dept, 1)

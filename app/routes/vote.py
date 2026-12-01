@@ -36,25 +36,38 @@ def index(request: Request):
 
 
 @router.get("/c/{code}")
-def index_with_code(request: Request, code: str, db: Session = Depends(get_db)):
+def index_with_code(request: Request, code: str, resume: int = 0, db: Session = Depends(get_db)):
     """Ziel des QR-Links: bei Kuvert-Codes füllt er nur das Feld aus, verbraucht nichts (unverändert). Im
     Live-/Wahlbüro-Modus (`Election.token_mode`) scannt er sofort ein (Beamer zeigt den nächsten Code) und
-    zeigt Wartezimmer oder Stimmzettel - wie beim Token-Link der SGA-Punktewahl (`/t/{token}`)."""
+    zeigt Wartezimmer oder Stimmzettel - wie beim Token-Link der SGA-Punktewahl (`/t/{token}`).
+
+    `?resume=1` kennzeichnet die automatische Weiterleitung aus dem Wartezimmer (`static/vote_wait.js`), NICHT
+    einen echten Scan - siehe `claimed`-Prüfung unten (analog zu `routes/sga.py` `_enter_with_token`).
+
+    Wie `_open_ballot`/`/vote/start`: Rate-Limit und Fehlversuchszählung gelten schon beim Nachschlagen, nicht
+    erst ab dem Live-/Wahlbüro-Modus - sonst ließen sich Codes über dieses GET unbegrenzt erraten."""
+    blocked = _check_rate(request)
+    if blocked:
+        return blocked
     try:
         c = lookup_code(db, code)
     except VoteError:
+        code_limiter.fail(client_ip(request))
         return render(request, "index.html", error=None, code=code[:12])
     election = db.get(Election, c.election_id)
     if election.token_mode not in ("live", "desk"):
         return render(request, "index.html", error=None, code=code[:12])
-    blocked = _check_rate(request)
-    if blocked:
-        return blocked
     if c.used:
         return _entry_error(request, VoteError("Dieser Code wurde bereits verwendet.", "used"), code)
     status = election_status(election)
     if status == "ended":
         return _entry_error(request, VoteError("Die Wahl ist beendet.", "closed"), code)
+    if c.claimed and not resume and status != "planned":
+        # Zwei Geräte haben denselben, noch vom Beamer angezeigten QR-Code erwischt, bevor dieser auf den
+        # nächsten Code gewechselt hat - noch bevor jemand abgestimmt hat (c.used wäre sonst schon True).
+        return _entry_error(
+            request, VoteError("Dieser Code wurde schon von jemand anderem eingescannt - bitte einen neuen Code "
+                               "verwenden.", "used"), code)
     claim_code(db, c)
     if status == "planned":
         return render(request, "vote_wait.html", election=election, code=c.code)

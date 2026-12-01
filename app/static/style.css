@@ -348,15 +348,21 @@ form:not(.inline):not(.row) > button.btn:not(.big) { margin-top: 1rem; }
   grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: .5rem; max-width: 700px; }
 .codegrid li { border: 1px solid var(--line); border-radius: 8px; padding: .5rem; font-size: 1.1rem; }
 
-/* Fester Einstiegs-QR oben rechts (Ecke, klein - Hauptfläche bleibt für den Code-QR).
-   Größenveränderbar per CSS resize (am Laptop kleiner, am Beamer größer) - keine eigene JS-Logik nötig,
-   der Browser zeigt dafür von selbst einen Ziehgriff unten rechts in der Box. Bewusst oben statt unten
-   positioniert: der Ziehgriff sitzt immer an der Box-Unterkante und braucht darunter Platz zum Vergrößern -
-   bei einer unten fixierten Box stößt er sofort an den Bildschirmrand (kein Platz mehr, Vergrößern per
-   Ziehen wirkt seitenverkehrt). Oben fixiert bleibt darunter der ganze Bildschirm zum Hineinziehen frei. */
+/* Fester Einstiegs-QR (Ecke, klein - Hauptfläche bleibt für den Code-QR). Frei verschiebbar per Ziehgriff
+   (`.beamer-corner-handle`, Logik in static/sga_beamer.js, Position in localStorage gemerkt) UND
+   größenveränderbar per reinem CSS (`resize: both`, keine eigene JS-Logik nötig) - am Laptop kleiner, am
+   tatsächlichen Beamer größer ziehbar. Startposition oben rechts, weil der native Ziehgriff des Browsers
+   immer an der Box-Unterkante sitzt und darunter Platz zum Vergrößern braucht - unten fixiert stößt er
+   sofort an den Bildschirmrand (kein Platz mehr, Vergrößern per Ziehen wirkt seitenverkehrt). Einmal per
+   Griff verschoben, bleibt die neue Position erhalten (kein erneutes Umklappen beim Vergrößern). */
 .beamer-corner { position: fixed; right: 1rem; top: 1rem; background: var(--card); border: 1px solid var(--line);
-  border-radius: 12px; padding: .6rem .8rem; width: 200px; height: 260px; min-width: 120px; min-height: 140px;
+  border-radius: 12px; padding: .6rem .8rem .6rem; width: 200px; height: 260px; min-width: 120px; min-height: 140px;
   max-width: 70vw; max-height: 70vh; resize: both; overflow: auto; }
+.beamer-corner-handle { height: 14px; margin: -.4rem -.6rem .5rem; border-radius: 12px 12px 0 0;
+  background: var(--line); cursor: grab; position: relative; }
+.beamer-corner-handle::after { content: ""; position: absolute; left: 50%; top: 50%; width: 32px; height: 4px;
+  margin: -2px 0 0 -16px; border-radius: 2px; background: var(--card); }
+.beamer-corner-handle:active { cursor: grabbing; }
 .beamer-corner img { width: 100%; height: auto; display: block; }
 .beamer-corner p { margin: .4rem 0 0; font-size: .8rem; }
 
