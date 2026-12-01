@@ -153,9 +153,23 @@ def _reopen_ballot(request: Request, db: Session, raw_token: str, error: str, pr
     try:
         election, race = _load_ballot(db, raw_token)
     except VoteError as err:
-        return _error(request, err)
+        return _used_recovery(request, db, raw_token, err) if err.kind in ("used", "notfound") else _error(request, err)
     return render(request, "sga_ballot.html", 400, election=election, race=race, token=raw_token, error=error,
                  prefill=prefill, options=points_multiset(race.points_start, len(race.candidates)))
+
+
+def _used_recovery(request: Request, db: Session, raw_token: str, err: VoteError):
+    """Bei 'bereits verwendet'/'ungültig' - egal ob beim Scannen, bei der Zusammenfassung, bei "Zurück" oder erst
+    beim Abschicken (zwei Personen füllen gleichzeitig denselben Stimmzettel aus, nur wer zuerst abschickt, kommt
+    durch) - keine Sackgasse-Fehlerseite, sondern wieder die Menüseite mit sofort neu startendem Kamera-Scanner,
+    damit direkt der nächste Code gescannt werden kann (siehe `_enter_with_token`/`sga_scan.js`)."""
+    election = None
+    try:
+        tok = lookup_token(db, raw_token)
+        election = db.get(Election, tok.election_id)
+    except VoteError:
+        pass
+    return render(request, "sga_menu.html", 400, election=election, error=err.message, code="", autostart=True)
 
 
 @router.post("/sga/vote/review")
@@ -171,6 +185,8 @@ async def sga_review(request: Request, db: Session = Depends(get_db)):
     except VoteError as err:
         if err.kind == "notfound":
             token_limiter.fail(client_ip(request))
+        if err.kind in ("used", "notfound"):
+            return _used_recovery(request, db, raw_token, err)
         return _error(request, err)
     try:
         assignments = parse_points(race, form)
@@ -198,6 +214,8 @@ async def sga_back(request: Request, db: Session = Depends(get_db)):
     except VoteError as err:
         if err.kind == "notfound":
             token_limiter.fail(client_ip(request))
+        if err.kind in ("used", "notfound"):
+            return _used_recovery(request, db, raw_token, err)
         return _error(request, err)
     prefill = {c.id: form.get(f"points_{c.id}") for c in race.candidates if form.get(f"points_{c.id}")}
     return render(request, "sga_ballot.html", election=election, race=race, token=raw_token, error=None,
@@ -220,6 +238,8 @@ async def sga_submit(request: Request, db: Session = Depends(get_db)):
         if err.kind == "choice":
             prefill = {int(k.removeprefix("points_")): v for k, v in form.items() if k.startswith("points_") and v}
             return _reopen_ballot(request, db, raw_token, err.message, prefill)
+        if err.kind in ("used", "notfound"):
+            return _used_recovery(request, db, raw_token, err)
         return _error(request, err)
     return render(request, "done.html")
 

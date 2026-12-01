@@ -128,6 +128,48 @@ def test_scanning_an_unknown_token_also_reopens_the_scanner(client, db, sga_elec
     assert "scan-btn" in r.text
 
 
+def test_submit_conflict_reopens_scanner_not_just_the_first_scan(client, db, sga_election):
+    """Zwei Personen scannen (fast) gleichzeitig denselben Code und füllen BEIDE den Stimmzettel aus (der Konflikt
+    fällt also nicht schon beim Scannen auf, sondern erst beim Abschicken) - auch dann soll die zweite Person
+    nicht auf einer Sackgasse landen, sondern sofort wieder scannen können."""
+    tok = make_tokens(db, sga_election, 1)[0]
+    client.get(f"/t/{tok}")  # beide "scannen" denselben, noch nicht abgestimmten Code
+    data = _points_form(tok, _full_points(sga_election.races[0].candidates))
+    client.post("/sga/vote/submit", data=data)  # Person A schickt zuerst ab
+
+    r = client.post("/sga/vote/submit", data=data)  # Person B schickt denselben (jetzt verbrauchten) Zugang ab
+    assert r.status_code == 400
+    assert "bereits abgestimmt" in r.text
+    assert 'data-autostart="1"' in r.text
+    assert "scan-btn" in r.text
+
+
+def test_review_conflict_reopens_scanner(client, db, sga_election):
+    """Der Konflikt kann auch schon bei der Zusammenfassung auffallen (z. B. Person B klickt 'Weiter zur
+    Zusammenfassung', nachdem Person A mit demselben Code schon abgestimmt hat)."""
+    tok = make_tokens(db, sga_election, 1)[0]
+    client.get(f"/t/{tok}")
+    data = _points_form(tok, _full_points(sga_election.races[0].candidates))
+    client.post("/sga/vote/submit", data=data)
+
+    r = client.post("/sga/vote/review", data=data)
+    assert r.status_code == 400
+    assert "bereits abgestimmt" in r.text
+    assert 'data-autostart="1"' in r.text
+
+
+def test_back_conflict_reopens_scanner(client, db, sga_election):
+    tok = make_tokens(db, sga_election, 1)[0]
+    client.get(f"/t/{tok}")
+    data = _points_form(tok, _full_points(sga_election.races[0].candidates))
+    client.post("/sga/vote/submit", data=data)
+
+    r = client.post("/sga/vote/back", data={"token": tok})
+    assert r.status_code == 400
+    assert "bereits abgestimmt" in r.text
+    assert 'data-autostart="1"' in r.text
+
+
 def test_duplicate_points_are_rejected(client, db, sga_election):
     tok = make_tokens(db, sga_election, 1)[0]
     client.get(f"/t/{tok}")
