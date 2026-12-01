@@ -6,7 +6,7 @@ from datetime import timedelta
 
 from sqlalchemy import func, select
 
-from app.models import Candidate, Election, Image, Race, Vote
+from app.models import Candidate, Election, Image, Race, Token, Vote
 from app.timeutil import utcnow
 from tests.conftest import admin_login
 
@@ -319,3 +319,57 @@ def test_protocol_new_font_and_spacing_settings_persist_and_apply(client, db, el
     client.post(f"/admin/elections/{election.id}/close", data={"csrf_token": token})
     r = client.get(f"/admin/elections/{election.id}/protocol-form.pdf")
     assert r.status_code == 200 and r.content.startswith(b"%PDF")
+
+
+# ---------------------------------------------------------------- Punkte-Wahlgänge (SGA) im selben Protokoll-Stil
+
+def _cast_full_points(client, db, election, points_start=6):
+    """Erzeugt einen Zugang, vergibt die volle Punktzahl in Namensreihenfolge und stimmt ab."""
+    from app.services import generate_tokens
+    generate_tokens(db, election, 1)
+    tok = db.scalar(select(Token).where(Token.election_id == election.id)).token
+    client.get(f"/t/{tok}")
+    candidates = sorted(election.races[0].candidates, key=lambda c: c.name.lower())
+    data = {"token": tok}
+    for c, pts in zip(candidates, range(points_start, points_start - len(candidates), -1)):
+        data[f"points_{c.id}"] = str(pts)
+    r = client.post("/sga/vote/submit", data=data)
+    assert r.status_code == 200 and "Danke" in r.text
+
+
+def test_sga_points_election_gets_both_protocol_pdfs(client, db, sga_election):
+    """SGA-Punktewahlen hatten bisher kein PDF-Protokoll (nur CSV) - jetzt wie bei Einzelstimme-Wahlen."""
+    token = admin_login(client)
+    _cast_full_points(client, db, sga_election)
+    client.post(f"/admin/elections/{sga_election.id}/close", data={"csrf_token": token})
+
+    r1 = client.get(f"/admin/elections/{sga_election.id}/protocol.pdf")
+    assert r1.status_code == 200 and r1.content.startswith(b"%PDF")
+    r2 = client.get(f"/admin/elections/{sga_election.id}/protocol-form.pdf")
+    assert r2.status_code == 200 and r2.content.startswith(b"%PDF")
+
+    text = _pdf_text(r2.content)
+    if text is not None:
+        assert "wurde gewählt" in text
+        assert "1. Stellvertreter/in" in text
+        candidates = sorted(sga_election.races[0].candidates, key=lambda c: c.name.lower())
+        assert candidates[0].name in text  # höchste Punktzahl
+
+
+def test_sga_points_election_with_no_votes_shows_placeholder(client, db, sga_election):
+    """Niemand hat abgestimmt - kein Absturz, stattdessen ein klarer Platzhaltertext."""
+    token = admin_login(client)
+    client.post(f"/admin/elections/{sga_election.id}/close", data={"csrf_token": token})
+    r = client.get(f"/admin/elections/{sga_election.id}/protocol-form.pdf")
+    assert r.status_code == 200 and r.content.startswith(b"%PDF")
+    text = _pdf_text(r.content)
+    if text is not None:
+        assert "Keine abgegebenen Stimmzettel" in text
+
+
+def test_dashboard_shows_protocol_button_for_sga_too(client, db, sga_election):
+    token = admin_login(client)
+    client.post(f"/admin/elections/{sga_election.id}/close", data={"csrf_token": token})
+    dashboard = client.get(f"/admin/elections/{sga_election.id}/dashboard")
+    assert f"/admin/elections/{sga_election.id}/protocol.pdf" in dashboard.text
+    assert f"/admin/elections/{sga_election.id}/protocol-form.pdf" in dashboard.text

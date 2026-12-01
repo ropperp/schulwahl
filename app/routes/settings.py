@@ -130,7 +130,7 @@ def _preview_results() -> list[dict]:
         rows.sort(key=lambda r: (-r["votes"], r["candidate"].name.lower()))
         winner = rows[0]["candidate"] if rows else None
         deputy = rows[1]["candidate"] if len(rows) > 1 else None
-        return {"race": race, "department": department, "rows": rows, "winner": winner, "deputy": deputy,
+        return {"race": race, "department": department, "mode": "", "rows": rows, "winner": winner, "deputy": deputy,
                "decision": "", "plan": [], "plan_kind": "speaker", "invalid": invalid}
 
     return [build(race_school, school, None, 4), build(race_dept, dept, "Elektrotechnik", 2)]

@@ -512,14 +512,13 @@ def results_csv(request: Request, election_id: int, db: Session = Depends(get_db
 def protocol(request: Request, election_id: int, db: Session = Depends(get_db), _=Depends(require_staff)):
     """Wahlprotokoll als PDF mit Logo und Unterschriftenzeilen; erst nach Wahlende."""
     e = get_election(db, election_id)
-    if e.kind == "sga":
-        raise HTTPException(400, "Für SGA-Wahlen gibt es kein PDF-Protokoll, nur den CSV-Export.")
     early = _ended_or_redirect(request, e)
     if early:
         return early
     cfg = app_settings.get()
     logo = db.get(Image, cfg["logo_id"]) if cfg["logo_id"] else None
-    pdf = protocol_pdf(e, STATUS_LABEL["ended"], participation(db, e), compute_results(db, e),
+    part = token_participation(db, e) if e.kind == "sga" else participation(db, e)
+    pdf = protocol_pdf(e, STATUS_LABEL["ended"], part, compute_results(db, e),
                        cfg["school_name"], logo.data if logo else None)
     return Response(pdf, media_type="application/pdf",
                     headers={"Content-Disposition": f'inline; filename="wahlprotokoll-{e.id}.pdf"'})
@@ -534,8 +533,6 @@ def protocol_form(request: Request, election_id: int, witnesses: list[str] = Que
     einen einzelnen Wahlgang; leerer String (so schickt das Dashboard-Formular es ohne Auswahl) zählt als kein Filter.
     """
     e = get_election(db, election_id)
-    if e.kind == "sga":
-        raise HTTPException(400, "Für SGA-Wahlen gibt es kein PDF-Protokoll, nur den CSV-Export.")
     early = _ended_or_redirect(request, e)
     if early:
         return early

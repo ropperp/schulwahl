@@ -12,7 +12,6 @@
     {% endif %}
     {% if status == 'ended' %}
     <a class="btn" href="/admin/elections/{{ e.id }}/results.csv">⬇ CSV</a>
-    {% if e.kind != 'sga' %}
     <details class="inlinedet">
       <summary class="btn">📄 Protokoll</summary>
       <div class="editform">
@@ -29,7 +28,6 @@
         </form>
       </div>
     </details>
-    {% endif %}
     <form method="post" action="/admin/elections/{{ e.id }}/publish" class="inline">
       <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
       <button class="btn">{{ 'Veröffentlichung zurücknehmen' if e.results_public else '📢 Ergebnis veröffentlichen' }}</button></form>

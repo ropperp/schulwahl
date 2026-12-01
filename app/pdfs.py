@@ -157,18 +157,50 @@ def protocol_pdf(election, status_label: str, part: dict, results: list[dict],
         ("ALIGN", (1, 0), (-1, -1), "RIGHT"),
         ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
     ])
-    rows = [["Abteilung", "Ausgegebene Codes", "Abgegebene Stimmzettel", "Beteiligung"]]
-    for d in part["departments"]:
-        rows.append([d["name"], d["total"], d["used"], f'{d["percent"]:.1f} %'])
-    rows.append(["Gesamt", part["total"], part["used"], f'{part["percent"]:.1f} %'])
-    t = Table(rows, hAlign="LEFT")
-    t.setStyle(table_style)
-    t.setStyle(TableStyle([("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold")]))
-    story += [t, Spacer(1, 6 * mm)]
+    if part["departments"]:
+        rows = [["Abteilung", "Ausgegebene Codes", "Abgegebene Stimmzettel", "Beteiligung"]]
+        for d in part["departments"]:
+            rows.append([d["name"], d["total"], d["used"], f'{d["percent"]:.1f} %'])
+        rows.append(["Gesamt", part["total"], part["used"], f'{part["percent"]:.1f} %'])
+        t = Table(rows, hAlign="LEFT")
+        t.setStyle(table_style)
+        t.setStyle(TableStyle([("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold")]))
+        story += [t, Spacer(1, 6 * mm)]
+    else:
+        # Keine Abteilungen (z. B. SGA-Punktewahl mit Zugängen statt Codes) - eine einzige Gesamtzeile reicht.
+        story += [Paragraph(f"Zugänge erzeugt: {part['total']}, abgestimmt: {part['used']} ({part['percent']:.1f} %)",
+                            styles["Normal"]), Spacer(1, 6 * mm)]
 
     for r in results:
         title = r["race"].title + (f" ({r['department']})" if r["department"] else "")
         story.append(Paragraph(escape(title), styles["Heading2"]))
+        if r["mode"] == "points":
+            data = [["Kandidat/in", "Punkte"]]
+            for row in r["rows"]:
+                data.append([row["candidate"].name, row["points"]])
+            data.append(["Abgegebene Stimmzettel gesamt", r["ballots_cast"]])
+            t = Table(data, hAlign="LEFT", colWidths=[115 * mm, 30 * mm])
+            t.setStyle(table_style)
+            story.append(t)
+            lines = []
+            groups = list(r["placements"])
+            for label in ["Gewählt", "1. Stellvertreter/in", "2. Stellvertreter/in"]:
+                if not groups:
+                    break
+                g = groups.pop(0)
+                names_str = ", ".join(c.name for c in g["candidates"])
+                suffix = " (Gleichstand, noch nicht per Los entschieden)" if g["tie"] else ""
+                lines.append(f"{label}: {names_str}{suffix}")
+            if not lines:
+                lines.append("Kein Ergebnis (keine abgegebenen Stimmzettel)")
+            for line in lines:
+                story.append(Paragraph(f"<b>{escape(line)}</b>", styles["Normal"]))
+            if not r["consistent"]:
+                story.append(Paragraph(
+                    f"<b>ACHTUNG: {r['ballots_cast']} abgegebene Stimmzettel, aber {r['expected']} verbrauchte Zugänge.</b>",
+                    styles["Normal"]))
+            story.append(Spacer(1, 5 * mm))
+            continue
         data = [["Kandidat/in", "Stimmen", "Anteil gültig"]]
         for row in r["rows"]:
             data.append([row["candidate"].name, row["votes"], f'{row["percent"]:.1f} %'])
@@ -305,15 +337,16 @@ def official_protocol_pdf(election, results: list[dict], school_name: str, proto
         ("BOTTOMPADDING", (0, 0), (-1, 0), sp["header_gap"] * mm),  # Abstand Spaltentitel -> erste Datenzeile
     ])  # bewusst ohne Rahmen/Linien
 
-    def mini_table(rows: list[list[str]]) -> Table:
-        """Name/Klasse/Stimmen-Tabelle ohne Rahmen; ohne Datenzeilen bleiben nur die Spaltentitel übrig."""
-        t = Table([["Name", "Klasse", "Stimmen"], *rows], colWidths=[85 * mm, 35 * mm, 25 * mm], hAlign="LEFT")
+    def mini_table(rows: list[list[str]], value_label: str = "Stimmen") -> Table:
+        """Name/Klasse/Stimmen(oder Punkte)-Tabelle ohne Rahmen; ohne Datenzeilen bleiben nur die Spaltentitel übrig."""
+        t = Table([["Name", "Klasse", value_label], *rows], colWidths=[85 * mm, 35 * mm, 25 * mm], hAlign="LEFT")
         t.setStyle(mini_style)
         return t
 
-    def heading_table(label: str, rows: list[list[str]]) -> list:
+    def heading_table(label: str, rows: list[list[str]], value_label: str = "Stimmen") -> list:
         """Eine Überschrift + ihre Tabelle, mit konfigurierbarem Abstand davor/danach."""
-        return [Paragraph(label, section), Spacer(1, sp["heading"] * mm), mini_table(rows), Spacer(1, sp["result"] * mm)]
+        return [Paragraph(label, section), Spacer(1, sp["heading"] * mm), mini_table(rows, value_label),
+               Spacer(1, sp["result"] * mm)]
 
     def header_table() -> Table:
         """Die Kopfbox mit Logo und „Wahlen“ (bleibt mit Rahmen)."""
@@ -343,12 +376,40 @@ def official_protocol_pdf(election, results: list[dict], school_name: str, proto
         date_str = fmt_local(utcnow())[:10]
         return [t, Spacer(1, 4 * mm), Paragraph(escape(f"{location}, {date_str}" if location else date_str), styles["Normal"])]
 
+    def points_race_body(r: dict, race) -> list:
+        """Platzierungen eines Punkte-Wahlgangs (SGA): analog zu den Stimmen-Plätzen, nur mit Punkten statt
+        Stimmen - `r["placements"]` (`services.decide_points()`) ist schon nach Platz gruppiert (Gleichstand
+        innerhalb einer Gruppe), daher hier kein eigenes Gruppieren nötig wie bei den Stimmen-Wahlgängen."""
+        block = []
+        if r["ballots_cast"] == 0:
+            block += [Paragraph(f"Als {escape(race.title)} wurde gewählt:", section), Spacer(1, sp["heading"] * mm),
+                     Paragraph("Keine abgegebenen Stimmzettel.", invalid_style), Spacer(1, sp["result"] * mm)]
+            block.append(Paragraph(f"<b>Abgegebene Stimmzettel:</b> {r['ballots_cast']}", invalid_style))
+            return block
+        groups = list(r["placements"])
+        slot_labels = [f"Als {escape(race.title)} wurde gewählt:", "1. Stellvertreter/in", "2. Stellvertreter/in"]
+        for label in slot_labels:
+            if not groups:
+                break
+            g = groups.pop(0)
+            label_text = label + (" (Gleichstand, noch nicht per Los entschieden)" if g["tie"] else "")
+            block += heading_table(label_text, [[c.name, c.info or "", str(g["points"])] for c in g["candidates"]],
+                                   value_label="Punkte")
+        rest = [(c, g["points"]) for g in groups for c in g["candidates"]]
+        if rest:
+            block += heading_table("Weitere Ergebnisse", [[c.name, c.info or "", str(pts)] for c, pts in rest],
+                                   value_label="Punkte")
+        block.append(Paragraph(f"<b>Abgegebene Stimmzettel:</b> {r['ballots_cast']}", invalid_style))
+        return block
+
     def race_block(r: dict) -> list:
         """Titel, Platzierungen und ungültige Stimmen eines Wahlgangs (ohne Kopfbox/Unterschriften)."""
         block = []
         race = r["race"]
         schuljahr = _schuljahr(election.closed_at or election.end_at)
-        if race.department_id is None:
+        if r["mode"] == "points":
+            title_text, subtitle_text = f"Ergebnis der {race.title} {schuljahr}", ""
+        elif race.department_id is None:
             title_text, subtitle_text = f"Ergebnis der Schulsprecherwahl {schuljahr}", "SchulsprecherIn"
         else:
             title_text, subtitle_text = f"Ergebnis der Abteilungssprecherwahl {schuljahr}", r["department"] or ""
@@ -358,6 +419,9 @@ def official_protocol_pdf(election, results: list[dict], school_name: str, proto
         if race.runoff_kind:
             block.append(Paragraph("(Stichwahl)", center))
         block.append(Spacer(1, 4 * mm))
+
+        if r["mode"] == "points":
+            return block + points_race_body(r, race)
 
         votes_by_id = {row["candidate"].id: row["votes"] for row in r["rows"]}
         shown_ids: set[int] = set()
