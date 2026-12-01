@@ -107,4 +107,60 @@
       if (document.visibilityState === "visible" && wakeBtn.classList.contains("primary") && !sentinel) acquire();
     });
   }
+
+  // Eckbox (fester Einstiegs-QR) frei verschiebbar per Ziehgriff - Größe bleibt über den nativen CSS-Ziehgriff
+  // unten rechts in der Box regelbar (siehe style.css .beamer-corner), unabhängig von der Position hier.
+  var corner = document.getElementById("beamer-corner");
+  var handle = document.getElementById("beamer-corner-handle");
+  if (corner && handle) {
+    var STORAGE_KEY = "beamerCornerPos";
+
+    function clamp(left, top) {
+      var maxLeft = Math.max(0, window.innerWidth - corner.offsetWidth);
+      var maxTop = Math.max(0, window.innerHeight - corner.offsetHeight);
+      return { left: Math.min(Math.max(left, 0), maxLeft), top: Math.min(Math.max(top, 0), maxTop) };
+    }
+
+    function place(left, top) {
+      var p = clamp(left, top);
+      corner.style.left = p.left + "px";
+      corner.style.top = p.top + "px";
+      corner.style.right = "auto";
+    }
+
+    try {
+      var saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY) || "null");
+      if (saved && typeof saved.left === "number" && typeof saved.top === "number") place(saved.left, saved.top);
+    } catch (e) { /* kein localStorage (privates Fenster o. ä.) - Startposition aus CSS bleibt */ }
+
+    var dragging = false, startX = 0, startY = 0, startLeft = 0, startTop = 0;
+
+    function onMove(e) {
+      if (!dragging) return;
+      place(startLeft + (e.clientX - startX), startTop + (e.clientY - startY));
+    }
+
+    function onUp() {
+      if (!dragging) return;
+      dragging = false;
+      try {
+        var rect = corner.getBoundingClientRect();
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ left: rect.left, top: rect.top }));
+      } catch (e) { /* kein localStorage - Position gilt nur für diese Seitenansicht */ }
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    }
+
+    handle.addEventListener("pointerdown", function (e) {
+      var rect = corner.getBoundingClientRect();
+      dragging = true;
+      startX = e.clientX;
+      startY = e.clientY;
+      startLeft = rect.left;
+      startTop = rect.top;
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      e.preventDefault();
+    });
+  }
 })();

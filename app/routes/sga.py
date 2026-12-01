@@ -50,7 +50,8 @@ def _check_rate(request: Request):
     return None
 
 
-def _enter_with_token(request: Request, db: Session, raw: str, *, prefill: str = "", autostart: bool = False):
+def _enter_with_token(request: Request, db: Session, raw: str, *, prefill: str = "", autostart: bool = False,
+                      resume: bool = False):
     """Gemeinsame Logik für den direkten QR-Link (`/t/{token}`) und die manuelle Eingabe (`/sga/enter`):
     Token ausgeben (Beamer zeigt den nächsten), dann Wartezimmer oder Stimmzettel.
 
@@ -59,6 +60,16 @@ def _enter_with_token(request: Request, db: Session, raw: str, *, prefill: str =
     weiter, bis ein gültiger Code erkannt wird, aber zwei Personen können trotzdem denselben Code erwischen),
     zeigt die Menüseite statt einer Sackgasse-Fehlerseite - mit sofort wieder laufendem Kamera-Scanner, damit
     direkt der nächste Code gescannt werden kann, ohne erst zurückzunavigieren.
+
+    `resume`: nur beim automatischen Weiterleiten aus dem Wartezimmer gesetzt (`?resume=1`, siehe
+    `static/sga_wait.js`), NICHT bei einem direkten Scan/einer Eingabe. Ein Token darf schon vor der
+    Stimmabgabe als `used` markiert sein (Beamer-Anzeige, siehe `claim_token`) - das Wartezimmer nutzt genau
+    diesen Umstand, um nach dem Start erneut denselben Link aufzurufen und so zum Stimmzettel zu wechseln.
+    Ruft aber jemand anderes denselben, schon `used` markierten Code OHNE `resume` erneut auf, während die
+    Wahl bereits läuft (zwei Geräte haben denselben, noch vom Beamer angezeigten QR-Code erwischt, bevor
+    dieser auf den nächsten Code gewechselt hat), ist das der Konflikt zweier gleichzeitiger Scans - und zwar
+    schon BEVOR jemand abgestimmt hat (`tok.voted` ist dann noch `False`). Damit das nicht erst beim Abschicken
+    auffällt, zeigt schon der Einstieg hier dieselbe "schon verwendet"-Behandlung wie bei `tok.voted`.
     """
     blocked = _check_rate(request)
     if blocked:
@@ -81,6 +92,13 @@ def _enter_with_token(request: Request, db: Session, raw: str, *, prefill: str =
     status = election_status(election)
     if status == "ended":
         return _error(request, VoteError("Die Wahl ist beendet.", "closed"))
+    if tok.used and not resume and status != "planned":
+        err = VoteError("Dieser Code wurde schon von jemand anderem eingescannt - bitte den nächsten Code scannen.",
+                        "used")
+        if autostart or prefill:
+            return render(request, "sga_menu.html", 400, election=election, error=err.message, code="",
+                          autostart=True)
+        return _error(request, err)
     claim_token(db, tok)
     if status == "planned":
         return render(request, "sga_wait.html", election=election, part=token_participation(db, election),
@@ -91,9 +109,12 @@ def _enter_with_token(request: Request, db: Session, raw: str, *, prefill: str =
 
 
 @router.get("/t/{token}")
-def token_entry(request: Request, token: str, db: Session = Depends(get_db)):
-    """Ziel des QR-Codes am Beamer: direkter Scan-Link mit dem Camera-erkannten Token."""
-    return _enter_with_token(request, db, token, autostart=True)
+def token_entry(request: Request, token: str, resume: int = 0, db: Session = Depends(get_db)):
+    """Ziel des QR-Codes am Beamer: direkter Scan-Link mit dem Camera-erkannten Token.
+
+    `?resume=1` kennzeichnet die automatische Weiterleitung aus dem Wartezimmer (`static/sga_wait.js`),
+    NICHT einen echten Scan - siehe `_enter_with_token`."""
+    return _enter_with_token(request, db, token, autostart=True, resume=bool(resume))
 
 
 @router.get("/sga/wait-status")

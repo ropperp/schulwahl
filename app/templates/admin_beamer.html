@@ -64,7 +64,8 @@
   {% endif %}
 </section>
 {% if status != 'ended' %}
-<div class="beamer-corner">
+<div class="beamer-corner" id="beamer-corner">
+  <div class="beamer-corner-handle" id="beamer-corner-handle" aria-hidden="true"></div>
   <img src="/admin/elections/{{ e.id }}/sga-entry-qr.svg" alt="QR-Code zur Wahlseite">
   <p>QR-Code zur Wahlseite - für alle, die erst später dazukommen oder noch nicht dort sind.</p>
 </div>
