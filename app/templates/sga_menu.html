@@ -7,7 +7,7 @@
 {% endblock %}
 {% block content %}
 <div class="hero"><h1>{{ election.name if election else "SGA-Wahl" }}</h1></div>
-<section id="sga-scan-root" class="card">
+<section id="sga-scan-root" class="card" data-autostart="{{ '1' if autostart else '0' }}">
   {% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
 
   <div id="scan-start">

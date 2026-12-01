@@ -5,8 +5,14 @@
 // 3-5 Sekunden, bis die Seite tatsächlich geöffnet ist - in dieser Zeit könnte jemand anderes den Code schon
 // eingelöst haben). Erkennt der Scanner einen gültigen Code, wird sofort (ohne weitere Bestätigung) zur Ziel-URL
 // navigiert, die im QR-Code steht.
+//
+// Hat trotzdem schon jemand anderes genau diesen Code eingelöst (Konflikt zweier gleichzeitiger Scans), landet
+// man hier erneut mit einer Fehlermeldung UND `data-autostart="1"` (siehe routes/sga.py `_enter_with_token`) -
+// dann startet die Kamera sofort wieder von selbst, damit direkt der nächste Code gescannt werden kann, ohne
+// erst den Button antippen zu müssen.
 (function () {
   "use strict";
+  var root = document.getElementById("sga-scan-root");
   var startBox = document.getElementById("scan-start");
   var scanArea = document.getElementById("scan-area");
   var video = document.getElementById("scan-video");
@@ -67,4 +73,6 @@
 
   scanBtn.addEventListener("click", start);
   cancelBtn.addEventListener("click", stop);
+
+  if (root && root.dataset.autostart === "1") start();
 })();

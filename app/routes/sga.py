@@ -50,9 +50,15 @@ def _check_rate(request: Request):
     return None
 
 
-def _enter_with_token(request: Request, db: Session, raw: str, *, prefill: str = ""):
+def _enter_with_token(request: Request, db: Session, raw: str, *, prefill: str = "", autostart: bool = False):
     """Gemeinsame Logik für den direkten QR-Link (`/t/{token}`) und die manuelle Eingabe (`/sga/enter`):
     Token ausgeben (Beamer zeigt den nächsten), dann Wartezimmer oder Stimmzettel.
+
+    `autostart`: nur beim Scan-Link (`/t/{token}`) gesetzt. Hat in der Zeit zwischen Anzeige und Einlösen des
+    QR-Codes schon jemand anderes denselben Code eingelöst (siehe `static/sga_scan.js` - der Scan-Loop läuft
+    weiter, bis ein gültiger Code erkannt wird, aber zwei Personen können trotzdem denselben Code erwischen),
+    zeigt die Menüseite statt einer Sackgasse-Fehlerseite - mit sofort wieder laufendem Kamera-Scanner, damit
+    direkt der nächste Code gescannt werden kann, ohne erst zurückzunavigieren.
     """
     blocked = _check_rate(request)
     if blocked:
@@ -61,12 +67,17 @@ def _enter_with_token(request: Request, db: Session, raw: str, *, prefill: str =
         tok = lookup_token(db, raw)
     except VoteError as err:
         token_limiter.fail(client_ip(request))
-        if err.kind == "notfound" and prefill:
-            return render(request, "sga_menu.html", 400, election=None, error=err.message, code=prefill)
+        if err.kind == "notfound" and (prefill or autostart):
+            return render(request, "sga_menu.html", 400, election=None, error=err.message, code=prefill,
+                          autostart=autostart)
         return _error(request, err)
-    if tok.voted:
-        return _error(request, VoteError("Mit diesem Zugang wurde bereits abgestimmt.", "used"))
     election = db.get(Election, tok.election_id)
+    if tok.voted:
+        if autostart:
+            return render(request, "sga_menu.html", 400, election=election,
+                          error="Dieser Code wurde bereits verwendet - bitte den nächsten Code scannen.",
+                          code="", autostart=True)
+        return _error(request, VoteError("Mit diesem Zugang wurde bereits abgestimmt.", "used"))
     status = election_status(election)
     if status == "ended":
         return _error(request, VoteError("Die Wahl ist beendet.", "closed"))
@@ -82,7 +93,7 @@ def _enter_with_token(request: Request, db: Session, raw: str, *, prefill: str =
 @router.get("/t/{token}")
 def token_entry(request: Request, token: str, db: Session = Depends(get_db)):
     """Ziel des QR-Codes am Beamer: direkter Scan-Link mit dem Camera-erkannten Token."""
-    return _enter_with_token(request, db, token)
+    return _enter_with_token(request, db, token, autostart=True)
 
 
 @router.get("/sga/wait-status")
@@ -115,7 +126,7 @@ def sga_menu(request: Request, election_id: int, db: Session = Depends(get_db)):
     election = db.get(Election, election_id)
     if election is None or election.kind != "sga":
         return render(request, "error.html", 404, message="Diese Wahl gibt es nicht.")
-    return render(request, "sga_menu.html", election=election, error=None, code="")
+    return render(request, "sga_menu.html", election=election, error=None, code="", autostart=False)
 
 
 @router.post("/sga/enter")
