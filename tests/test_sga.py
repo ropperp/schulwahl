@@ -94,6 +94,40 @@ def test_token_cannot_vote_twice(client, db, sga_election):
     assert r2.status_code == 400 and "bereits abgestimmt" in r2.text
 
 
+def test_scanning_an_already_voted_token_reopens_the_scanner_instead_of_a_dead_end(client, db, sga_election):
+    """Zwei Personen scannen (fast) denselben Code: wer zu spät kommt, landet nicht auf einer Sackgasse-
+    Fehlerseite, sondern wieder auf der Menüseite mit sofort neu startendem Kamera-Scanner (data-autostart)."""
+    tok = make_tokens(db, sga_election, 1)[0]
+    client.get(f"/t/{tok}")
+    data = _points_form(tok, _full_points(sga_election.races[0].candidates))
+    client.post("/sga/vote/submit", data=data)  # erste Person stimmt ab
+
+    r = client.get(f"/t/{tok}")  # zweite Person scannt denselben (inzwischen verbrauchten) Code
+    assert r.status_code == 400
+    assert "bereits verwendet" in r.text
+    assert 'data-autostart="1"' in r.text
+    assert "scan-btn" in r.text  # Menüseite mit Scanner, keine Sackgasse
+
+
+def test_manual_entry_of_an_already_voted_token_does_not_autostart_scanner(client, db, sga_election):
+    """Bei manueller Eingabe (kein Scan-Kontext) soll die Kamera nicht von selbst starten."""
+    tok = make_tokens(db, sga_election, 1)[0]
+    client.get(f"/t/{tok}")
+    data = _points_form(tok, _full_points(sga_election.races[0].candidates))
+    client.post("/sga/vote/submit", data=data)
+
+    r = client.post("/sga/enter", data={"code": tok})
+    assert r.status_code == 400 and "bereits abgestimmt" in r.text
+    assert 'data-autostart="1"' not in r.text
+
+
+def test_scanning_an_unknown_token_also_reopens_the_scanner(client, db, sga_election):
+    r = client.get("/t/ZZZZZZ")
+    assert r.status_code == 400
+    assert 'data-autostart="1"' in r.text
+    assert "scan-btn" in r.text
+
+
 def test_duplicate_points_are_rejected(client, db, sga_election):
     tok = make_tokens(db, sga_election, 1)[0]
     client.get(f"/t/{tok}")
