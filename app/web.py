@@ -43,7 +43,7 @@ def render(request: Request, name: str, status_code: int = 200, **ctx):
     flashes = request.session.pop("flashes", []) if "flashes" in request.session else []
     cfg = settings.get()
     ctx.update(school_name=cfg["school_name"], flashes=flashes, user=getattr(request.state, "user", None),
-               logo_url=f"/media/logo?v={cfg['logo_id']}" if cfg["logo_id"] else None)
+               logo_url=f"/media/logo?v={cfg['logo_id']}" if cfg["logo_id"] else None, footer=cfg["footer"])
     response = templates.TemplateResponse(request, name, ctx, status_code=status_code)
     response.headers["Cache-Control"] = "no-store"
     return response

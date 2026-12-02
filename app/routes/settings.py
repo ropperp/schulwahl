@@ -54,6 +54,83 @@ def settings_save(request: Request, form=Depends(admin_form), db: Session = Depe
     return go("/admin/settings")
 
 
+@router.get("/settings/design")
+def design_settings_page(request: Request, _=Depends(require_admin)):
+    """Reiter „Design“: Primär- und Akzentfarbe, mit Kontrast-Hinweis und „Standard wiederherstellen“."""
+    cfg = app_settings.get()
+    contrast = round(app_settings.contrast_ratio(cfg["color_dark"], "#ffffff"), 1)
+    return render(request, "admin_settings_design.html", cfg=cfg, contrast=contrast,
+                 defaults={"color_dark": app_settings.DEFAULT_COLOR_DARK,
+                           "color_accent": app_settings.DEFAULT_COLOR_ACCENT})
+
+
+@router.post("/settings/design")
+def design_settings_save(request: Request, form=Depends(admin_form), db: Session = Depends(get_db)):
+    """Speichert Primär- und Akzentfarbe; warnt (aber blockiert nicht) bei zu schwachem Kontrast zu Weiß."""
+    dark = app_settings.valid_hex_color(str(form.get("color_dark", "")))
+    accent = app_settings.valid_hex_color(str(form.get("color_accent", "")))
+    if not dark or not accent:
+        flash(request, "Bitte gültige Farben im Format #rrggbb angeben.", "error")
+        return go("/admin/settings/design")
+    app_settings.save(db, app_settings.get()["school_name"], colors={"color_dark": dark, "color_accent": accent})
+    audit(db, request, "settings_changed", "Design-Farben")
+    db.commit()
+    warnings = []
+    if app_settings.contrast_ratio(dark, "#ffffff") < 3:
+        warnings.append("Die Primärfarbe hat wenig Kontrast zur weißen Schrift im Kopf-/Fußbereich - schwer lesbar.")
+    if app_settings.contrast_ratio(accent, "#ffffff") < 3:
+        warnings.append("Die Akzentfarbe hat wenig Kontrast zur weißen Schrift auf Buttons - schwer lesbar.")
+    flash(request, "Design gespeichert." + ((" Achtung: " + " ".join(warnings)) if warnings else ""),
+         "error" if warnings else "ok")
+    return go("/admin/settings/design")
+
+
+@router.post("/settings/design/reset")
+def design_settings_reset(request: Request, form=Depends(admin_form), db: Session = Depends(get_db)):
+    """Setzt Primär- und Akzentfarbe auf die HTL-1-Vorgabewerte zurück."""
+    app_settings.save(db, app_settings.get()["school_name"],
+                      colors={"color_dark": app_settings.DEFAULT_COLOR_DARK,
+                              "color_accent": app_settings.DEFAULT_COLOR_ACCENT})
+    audit(db, request, "settings_changed", "Design-Farben zurückgesetzt")
+    db.commit()
+    flash(request, "Design auf die Vorgabe zurückgesetzt.")
+    return go("/admin/settings/design")
+
+
+@router.get("/settings/footer")
+def footer_settings_page(request: Request, _=Depends(require_admin)):
+    """Reiter „Footer“: Beschreibung, Kontaktangaben und die vier externen Links am Seitenende."""
+    return render(request, "admin_settings_footer.html", cfg=app_settings.get())
+
+
+_FOOTER_LINK_KEYS = ("website_url", "contact_url", "impressum_url", "datenschutz_url")
+
+
+@router.post("/settings/footer")
+def footer_settings_save(request: Request, form=Depends(admin_form), db: Session = Depends(get_db)):
+    """Speichert Footer-Text, Kontaktangaben und Links (je max. 200 Zeichen). Die vier Links müssen mit http(s)://
+
+    beginnen - sonst könnte z. B. ein `javascript:`-Link im öffentlichen Footer landen und bei jedem Klick laufen.
+    """
+    footer = {
+        "description": str(form.get("footer_description", "")).strip()[:300],
+        "address": str(form.get("footer_address", "")).strip()[:200],
+        "phone": str(form.get("footer_phone", "")).strip()[:40],
+        "email": str(form.get("footer_email", "")).strip()[:200],
+    }
+    for key in _FOOTER_LINK_KEYS:
+        url = str(form.get(f"footer_{key}", "")).strip()[:200]
+        if url and not (url.startswith("http://") or url.startswith("https://")):
+            flash(request, "Die Links müssen mit http:// oder https:// beginnen.", "error")
+            return go("/admin/settings/footer")
+        footer[key] = url
+    app_settings.save(db, app_settings.get()["school_name"], footer=footer)
+    audit(db, request, "settings_changed", "Footer")
+    db.commit()
+    flash(request, "Footer gespeichert.")
+    return go("/admin/settings/footer")
+
+
 @router.get("/settings/protocol-logo")
 def protocol_logo_preview(db: Session = Depends(get_db), _=Depends(require_admin)):
     """Vorschau des farbigen Protokoll-Logos auf der Einstellungsseite (nur Administrator)."""
@@ -158,6 +235,6 @@ def protocol_settings_preview(request: Request, form=Depends(admin_form), db: Se
     election = SimpleNamespace(name="Vorschau", closed_at=utcnow(), end_at=utcnow(), show_class=True)
     pdf = official_protocol_pdf(election, _preview_results(), cfg["school_name"], logo, "Mia Mustermann",
                                 witnesses=["Max Beispiel", "Lena Beispiel"], location=location, font_sizes=fonts,
-                                spacing=spacing)
+                                spacing=spacing, footer_text=app_settings.protocol_footer_text(cfg))
     return Response(pdf, media_type="application/pdf",
                     headers={"Content-Disposition": 'inline; filename="protokoll-vorschau.pdf"'})

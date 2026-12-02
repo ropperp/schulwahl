@@ -1,0 +1,48 @@
+{% extends "admin_base.html" %}
+{% block title %}Footer{% endblock %}
+{% block mainclass %}narrow{% endblock %}
+{% block content %}
+<h1>Einstellungen</h1>
+<nav class="tabs">
+  <a href="/admin/settings">Allgemein</a>
+  <a href="/admin/settings/design">Design</a>
+  <a href="/admin/settings/footer" class="on">Footer</a>
+  <a href="/admin/settings/protocol">Protokollbearbeitung</a>
+</nav>
+<section class="card">
+  <h2>Footer (Seitenende)</h2>
+  <p class="muted small">Beschreibung, Kontaktangaben und die vier Links am Ende jeder Seite - damit die Software
+    auch an anderen Schulen ohne Code-Änderung nutzbar ist.</p>
+  <form method="post" action="/admin/settings/footer">
+    <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
+
+    <label for="footer_description">Kurzbeschreibung</label>
+    <textarea id="footer_description" name="footer_description" rows="3" maxlength="300">{{ cfg.footer.description }}</textarea>
+
+    <label for="footer_address">Adresse</label>
+    <textarea id="footer_address" name="footer_address" rows="2" maxlength="200">{{ cfg.footer.address }}</textarea>
+
+    <div class="grid2">
+      <div><label for="footer_phone">Telefon</label>
+        <input id="footer_phone" name="footer_phone" value="{{ cfg.footer.phone }}" maxlength="40"></div>
+      <div><label for="footer_email">E-Mail</label>
+        <input id="footer_email" name="footer_email" type="email" value="{{ cfg.footer.email }}" maxlength="200"></div>
+    </div>
+
+    <label>Links</label>
+    <div class="grid2">
+      <div><label for="footer_website_url">Schulwebsite</label>
+        <input id="footer_website_url" name="footer_website_url" value="{{ cfg.footer.website_url }}" maxlength="200" inputmode="url"></div>
+      <div><label for="footer_contact_url">Kontakt</label>
+        <input id="footer_contact_url" name="footer_contact_url" value="{{ cfg.footer.contact_url }}" maxlength="200" inputmode="url"></div>
+      <div><label for="footer_impressum_url">Impressum</label>
+        <input id="footer_impressum_url" name="footer_impressum_url" value="{{ cfg.footer.impressum_url }}" maxlength="200" inputmode="url"></div>
+      <div><label for="footer_datenschutz_url">Datenschutz</label>
+        <input id="footer_datenschutz_url" name="footer_datenschutz_url" value="{{ cfg.footer.datenschutz_url }}" maxlength="200" inputmode="url"></div>
+    </div>
+    <p class="muted small">Links müssen mit http:// oder https:// beginnen.</p>
+
+    <button class="btn primary big" type="submit">Speichern</button>
+  </form>
+</section>
+{% endblock %}

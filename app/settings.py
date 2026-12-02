@@ -1,7 +1,8 @@
-"""Einstellungen aus der Datenbank (Schulname, Logo, QR-Adresse) mit kurzem Prozess-Cache.
+"""Einstellungen aus der Datenbank (Schulname, Logo, QR-Adresse, Design, Footer) mit kurzem Prozess-Cache.
 
 Der Cache läuft nach wenigen Sekunden ab, damit mehrere Worker-Prozesse Änderungen zeitnah übernehmen.
 """
+import re
 import time
 from urllib.parse import urlsplit
 
@@ -16,6 +17,83 @@ CACHE_SECONDS = 5
 
 _cache: dict | None = None
 _loaded_at = 0.0
+
+# Vorgabefarben (HTL-1-Designrichtlinien, siehe static/style.css) - ändert niemand etwas, bleibt alles wie bisher.
+DEFAULT_COLOR_DARK = "#002f45"
+DEFAULT_COLOR_ACCENT = "#0088ad"
+
+# Vorgabe-Footer (bisheriger, fest eingetragener HTL1-Inhalt) - als Standardwert, nicht mehr fix im Template.
+DEFAULT_FOOTER = {
+    "description": "Plattform für die Schulsprecher- und Abteilungssprecherwahl der HTL 1 Lastenstraße. Wahl, "
+                   "Auswertung und Archiv an einem Ort – geheim und nachvollziehbar.",
+    "address": "Lastenstraße 1\n9020 Klagenfurt am Wörthersee",
+    "phone": "+43 463 56224",
+    "email": "office@htl1-klagenfurt.at",
+    "website_url": "https://htl1-klagenfurt.at",
+    "contact_url": "https://htl1-klagenfurt.at/kontakt/",
+    "impressum_url": "https://htl1-klagenfurt.at/impressum",
+    "datenschutz_url": "https://htl1-klagenfurt.at/datenschutz/",
+}
+
+_HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def valid_hex_color(raw: str) -> str | None:
+    """Prüft eine Farbe im Format `#rrggbb`; None, wenn ungültig."""
+    raw = (raw or "").strip()
+    return raw if _HEX_RE.match(raw) else None
+
+
+def _hex_to_rgb(h: str) -> tuple[int, int, int]:
+    """Wandelt `#rrggbb` in ein (r, g, b)-Tupel (0..255)."""
+    h = h.lstrip("#")
+    return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+
+
+def _rgb_to_hex(rgb: tuple[int, int, int]) -> str:
+    """Wandelt ein (r, g, b)-Tupel in `#rrggbb` zurück."""
+    return "#%02x%02x%02x" % rgb
+
+
+def _mix(hex_color: str, target: tuple[int, int, int], amount: float) -> str:
+    """Mischt eine Farbe in Richtung `target` (z. B. Schwarz oder Weiß) um `amount` (0..1)."""
+    r, g, b = _hex_to_rgb(hex_color)
+    tr, tg, tb = target
+    return _rgb_to_hex((round(r + (tr - r) * amount), round(g + (tg - g) * amount), round(b + (tb - b) * amount)))
+
+
+def _relative_luminance(hex_color: str) -> float:
+    """Relative Leuchtdichte nach WCAG (für den Kontrast-Hinweis)."""
+    def chan(c: int) -> float:
+        """Linearisiert einen Farbkanal (0..255) nach der WCAG-Formel."""
+        c = c / 255
+        return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+    r, g, b = _hex_to_rgb(hex_color)
+    return 0.2126 * chan(r) + 0.7152 * chan(g) + 0.0722 * chan(b)
+
+
+def contrast_ratio(hex1: str, hex2: str) -> float:
+    """Kontrastverhältnis zweier Farben nach WCAG (1..21; höher = mehr Kontrast)."""
+    l1, l2 = _relative_luminance(hex1), _relative_luminance(hex2)
+    lighter, darker = max(l1, l2), min(l1, l2)
+    return (lighter + 0.05) / (darker + 0.05)
+
+
+def theme_css(cfg: dict) -> str:
+    """CSS-Variablen-Überschreibung für die gewählten Farben (`/theme.css`) - style.css definiert alle Werte schon
+    als Vorgabe, hier kommen nur `--accent`/`--btn*`/`--primary`/`--head`/`--glow` (hell UND dunkel) dazu, abgeleitet
+    aus den zwei gewählten Farben (Akzent hell/dunkel abgestuft wie in den Vorgabewerten, Primärfarbe im Dunkelmodus
+    zum Lesen aufgehellt). Alles andere (Hintergrund, Schrift, Abteilungsfarben) bleibt unverändert."""
+    dark, accent = cfg["color_dark"], cfg["color_accent"]
+    btn, btn_hover, primary = _mix(accent, (0, 0, 0), .09), _mix(accent, (0, 0, 0), .22), _mix(accent, (0, 0, 0), .17)
+    dark_primary = _mix(accent, (255, 255, 255), .45)
+    ar, ag, ab = _hex_to_rgb(accent)
+    return (
+        f':root {{ --accent: {accent}; --btn: {btn}; --btn-hover: {btn_hover}; --primary: {primary}; '
+        f'--head: {dark}; --glow: rgba({ar}, {ag}, {ab}, .35); }}\n'
+        f':root:not([data-theme="light"]) {{ --primary: {dark_primary}; --glow: rgba({ar}, {ag}, {ab}, .55); }}\n'
+        f':root[data-theme="dark"] {{ --primary: {dark_primary}; --glow: rgba({ar}, {ag}, {ab}, .55); }}\n'
+    )
 
 
 def _protocol_font(rows: dict, key: str) -> float:
@@ -39,7 +117,7 @@ def _protocol_spacing(rows: dict, key: str) -> float:
 
 
 def get() -> dict:
-    """Aktuelle Einstellungen (Schulname, Logo, QR-Adresse, Protokoll); für 5 Sekunden zwischengespeichert."""
+    """Aktuelle Einstellungen (Schulname, Logo, QR-Adresse, Design, Footer, Protokoll); für 5 Sekunden zwischengespeichert."""
     global _cache, _loaded_at
     if _cache is None or time.monotonic() - _loaded_at > CACHE_SECONDS:
         with SessionLocal() as db:
@@ -50,6 +128,10 @@ def get() -> dict:
                   "logo_id": int(logo) if logo.isdigit() else None,
                   "protocol_logo_id": int(protocol_logo) if protocol_logo.isdigit() else None,
                   "public_url": rows.get("public_url") or config.PUBLIC_URL,
+                  "color_dark": valid_hex_color(rows.get("color_dark", "")) or DEFAULT_COLOR_DARK,
+                  "color_accent": valid_hex_color(rows.get("color_accent", "")) or DEFAULT_COLOR_ACCENT,
+                  "footer": {k: (rows[f"footer_{k}"] if f"footer_{k}" in rows else default)
+                            for k, default in DEFAULT_FOOTER.items()},
                   "protocol_location": rows.get("protocol_location", "")[:100],
                   "protocol_fonts": {k: _protocol_font(rows, k) for k in DEFAULT_FONT_SIZES},
                   "protocol_spacing": {k: _protocol_spacing(rows, k) for k in DEFAULT_SPACING}}
@@ -61,6 +143,20 @@ def invalidate() -> None:
     """Zwischenspeicher verwerfen (nach dem Speichern)."""
     global _cache
     _cache = None
+
+
+def protocol_footer_text(cfg: dict) -> str:
+    """Einzeilige Kontaktzeile fürs Papierform-Protokoll (`pdfs.official_protocol_pdf`), aus denselben Angaben wie
+
+    der Website-Footer - Adresse (Zeilenumbrüche zu Kommas geglättet), Telefon, E-Mail, durch Leerraum getrennt.
+    """
+    f = cfg["footer"]
+    parts = [f["address"].replace("\n", ", ").strip(", ")]
+    if f["phone"]:
+        parts.append(f"Tel: {f['phone']}")
+    if f["email"]:
+        parts.append(f["email"])
+    return "    ".join(p for p in parts if p)
 
 
 def public_url(request=None) -> str:
@@ -104,10 +200,11 @@ def _set(db: Session, key: str, value: str) -> None:
 def save(db: Session, school_name: str, logo: tuple[bytes, str] | None = None, remove_logo: bool = False,
          public_url: str | None = None, protocol_logo: tuple[bytes, str] | None = None,
          remove_protocol_logo: bool = False, protocol_location: str | None = None,
-         protocol_fonts: dict[str, float] | None = None, protocol_spacing: dict[str, float] | None = None) -> None:
-    """Speichert Schulname, optional Logo(s), QR-Adresse und Protokoll-Einstellungen; committet (auch andere offene
+         protocol_fonts: dict[str, float] | None = None, protocol_spacing: dict[str, float] | None = None,
+         colors: dict[str, str] | None = None, footer: dict[str, str] | None = None) -> None:
+    """Speichert Schulname, optional Logo(s), QR-Adresse, Design-Farben, Footer und Protokoll-Einstellungen;
 
-    Änderungen derselben Sitzung).
+    committet (auch andere offene Änderungen derselben Sitzung).
     """
     cfg = get()
     _set(db, "school_name", school_name)
@@ -121,6 +218,14 @@ def save(db: Session, school_name: str, logo: tuple[bytes, str] | None = None, r
     if protocol_spacing:
         for key, value in protocol_spacing.items():
             _set(db, f"protocol_space_{key}", str(value))
+    if colors:
+        for key in ("color_dark", "color_accent"):
+            if key in colors:
+                _set(db, key, colors[key])
+    if footer:
+        for key in DEFAULT_FOOTER:
+            if key in footer:
+                _set(db, f"footer_{key}", footer[key])
     if logo or remove_logo:
         if cfg["logo_id"]:
             db.query(Image).filter(Image.id == cfg["logo_id"]).delete()
