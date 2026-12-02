@@ -567,6 +567,7 @@ def test_export_import_round_trip_preserves_tie_break_decision(client, db, elect
     sind, deshalb muss der Export über Namen laufen (siehe election_io.py)."""
     school_race = next(r for r in election.races if r.department_id is None)
     anna, ben = school_race.candidates
+    anna_id, anna_name, ben_id, ben_name = anna.id, anna.name, ben.id, ben.name  # Objekte verfallen nach delete_election()
     election.closed_at = utcnow()
     db.commit()
     db.expire_all()
@@ -574,7 +575,7 @@ def test_export_import_round_trip_preserves_tie_break_decision(client, db, elect
     admin_login(client)
     token = csrf(client)
     r = client.post(f"/admin/races/{school_race.id}/tie-break", data={
-        "csrf_token": token, "value": "0", f"rank_{anna.id}": "1", f"rank_{ben.id}": "2"})
+        "csrf_token": token, "value": "0", f"rank_{anna_id}": "1", f"rank_{ben_id}": "2"})
     assert r.status_code == 303
     db.expire_all()
     from app.services import parse_tie_break
@@ -598,8 +599,8 @@ def test_export_import_round_trip_preserves_tie_break_decision(client, db, elect
         imported_race = next(r for r in imported.races if r.department_id is None)
         after = parse_tie_break(imported_race)
         assert after  # nicht leer - die Entscheidung wurde übernommen
-        anna_new = next(c.id for c in imported_race.candidates if c.name == anna.name)
-        ben_new = next(c.id for c in imported_race.candidates if c.name == ben.name)
+        anna_new = next(c.id for c in imported_race.candidates if c.name == anna_name)
+        ben_new = next(c.id for c in imported_race.candidates if c.name == ben_name)
         assert after == {v: [anna_new, ben_new] for v in before}
 
 
