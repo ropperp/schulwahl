@@ -294,7 +294,8 @@ DEFAULT_SPACING = {"heading": 5, "result": 6, "header_gap": 4}  # "heading" = na
 
 def official_protocol_pdf(election, results: list[dict], school_name: str, protocol_logo_svg: bytes | None,
                           signed_by: str, witnesses: list[str] | None = None, location: str = "",
-                          font_sizes: dict[str, float] | None = None, spacing: dict[str, float] | None = None) -> bytes:
+                          font_sizes: dict[str, float] | None = None, spacing: dict[str, float] | None = None,
+                          footer_text: str = FORM_FOOTER) -> bytes:
     """Wahlprotokoll im Stil des bisherigen Papierformulars: ein Blatt je Wahlgang, farbiges Logo, Unterschriftsfelder.
 
     Anders als `protocol_pdf` (tonersparend, eine Zusammenfassung) ist dieses Protokoll bewusst dem bekannten
@@ -324,7 +325,7 @@ def official_protocol_pdf(election, results: list[dict], school_name: str, proto
         c.saveState()
         c.setFont("Helvetica", fonts["footer"])
         c.setFillColor(colors.black)
-        c.drawCentredString(A4[0] / 2, 10 * mm, FORM_FOOTER)
+        c.drawCentredString(A4[0] / 2, 10 * mm, footer_text)
         c.restoreState()
 
     logo_drawing = _svg_drawing(protocol_logo_svg, 36 * mm, 16 * mm) if protocol_logo_svg else None

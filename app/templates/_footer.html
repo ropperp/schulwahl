@@ -2,15 +2,15 @@
   <div class="footer-in">
     <div>
       <div class="fbrand">{% if logo_url %}<img src="{{ logo_url }}" alt="">{% endif %}<span>{{ school_name }}</span></div>
-      <p>Plattform für die Schulsprecher- und Abteilungssprecherwahl der HTL 1 Lastenstraße. Wahl, Auswertung und Archiv an einem Ort – geheim und nachvollziehbar.</p>
+      <p>{{ footer.description }}</p>
     </div>
     <div>
       <h4>Über uns</h4>
       <ul>
-        <li><a href="https://htl1-klagenfurt.at" rel="noopener">Schulwebsite</a></li>
-        <li><a href="https://htl1-klagenfurt.at/kontakt/" rel="noopener">Kontakt</a></li>
-        <li><a href="https://htl1-klagenfurt.at/impressum" rel="noopener">Impressum</a></li>
-        <li><a href="https://htl1-klagenfurt.at/datenschutz/" rel="noopener">Datenschutz</a></li>
+        <li><a href="{{ footer.website_url }}" rel="noopener">Schulwebsite</a></li>
+        <li><a href="{{ footer.contact_url }}" rel="noopener">Kontakt</a></li>
+        <li><a href="{{ footer.impressum_url }}" rel="noopener">Impressum</a></li>
+        <li><a href="{{ footer.datenschutz_url }}" rel="noopener">Datenschutz</a></li>
       </ul>
     </div>
     <div>
@@ -23,13 +23,13 @@
     </div>
     <div>
       <h4>Kontakt</h4>
-      <p>Lastenstraße 1<br>9020 Klagenfurt am Wörthersee</p>
-      <p><a href="tel:+4346356224">+43 463 56224</a></p>
-      <p><a href="mailto:office@htl1-klagenfurt.at">office@htl1-klagenfurt.at</a></p>
+      <p>{% for line in footer.address.split('\n') %}{{ line }}{% if not loop.last %}<br>{% endif %}{% endfor %}</p>
+      {% if footer.phone %}<p><a href="tel:{{ footer.phone|replace(" ", "") }}">{{ footer.phone }}</a></p>{% endif %}
+      {% if footer.email %}<p><a href="mailto:{{ footer.email }}">{{ footer.email }}</a></p>{% endif %}
     </div>
   </div>
   <div class="footer-bottom">
-    <span>© {{ year() }} HTL 1 Lastenstraße. Alle Rechte vorbehalten.</span>
+    <span>© {{ year() }} {{ school_name }}. Alle Rechte vorbehalten.</span>
     <span>Designed by Patrick</span>
   </div>
 </footer>

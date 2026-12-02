@@ -8,6 +8,8 @@ Adresse, z. B. **https://wahl.htl1-klu.at**, **nicht nur im WLAN**, sondern auch
 [4 Erreichbarkeit: Variante A oder B](#4-erreichbarkeit) · [5 Erste Einrichtung](#5-erste-einrichtung-im-browser) · [6 Testlauf](#6-testlauf-pflicht-vor-dem-echten-wahltag) ·
 [7 Backup](#7-backups-einrichten) · [8 Updates](#8-updates) · [9 Probleme](#9-probleme-und-lösungen) · [10 Checkliste](#10-checkliste-vor-dem-wahltag)
 
+> Docker nicht erlaubt oder nicht installiert? Alternative: [`INSTALLATION_OHNE_DOCKER.md`](INSTALLATION_OHNE_DOCKER.md) (native Installation mit Python/`systemd`).
+
 ---
 
 ## 1. Voraussetzungen

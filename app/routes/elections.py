@@ -550,6 +550,6 @@ def protocol_form(request: Request, election_id: int, witnesses: list[str] = Que
     pdf = official_protocol_pdf(e, results, cfg["school_name"], logo.data if logo else None,
                                 user.full_name or user.username, witnesses=witnesses,
                                 location=cfg["protocol_location"], font_sizes=cfg["protocol_fonts"],
-                                spacing=cfg["protocol_spacing"])
+                                spacing=cfg["protocol_spacing"], footer_text=app_settings.protocol_footer_text(cfg))
     return Response(pdf, media_type="application/pdf",
                     headers={"Content-Disposition": f'inline; filename="protokoll-papierform-{e.id}.pdf"'})

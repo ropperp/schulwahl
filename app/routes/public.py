@@ -15,6 +15,15 @@ from ..web import render
 router = APIRouter()
 
 
+@router.get("/theme.css")
+def theme_css():
+    """Design-Farben als eigenes Stylesheet (CSP erlaubt keine Inline-Styles) - überschreibt nur die paar
+    CSS-Variablen, die von den Einstellungen abhängen (`settings.theme_css`); alles andere bleibt in style.css.
+    Kurz zwischenspeicherbar wie die Einstellungen selbst (settings.CACHE_SECONDS)."""
+    css = settings.theme_css(settings.get())
+    return Response(css, media_type="text/css", headers={"Cache-Control": f"public, max-age={settings.CACHE_SECONDS}"})
+
+
 @router.get("/ergebnis/{election_id}")
 def public_results(request: Request, election_id: int, db: Session = Depends(get_db)):
     """Öffentliche Ergebnisseite; nur für beendete und veröffentlichte Wahlen, sonst 404."""

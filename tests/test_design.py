@@ -20,7 +20,7 @@ def test_footer_links_and_credit(client):
     assert "Designed by Patrick" in html and "♥" not in html and "Designed with" not in html
     assert "Lastenstraße 1" in html and "+43 463 56224" in html and "office@htl1-klagenfurt.at" in html
     assert 'rel="noopener"' in html
-    assert re.search(r"© \d{4} HTL 1 Lastenstraße", html)
+    assert re.search(r"© \d{4} Unsere Schule", html)  # Schulname konfigurierbar - Default aus config.SCHOOL_NAME
 
 
 def test_theme_toggle_and_script_in_head(client):

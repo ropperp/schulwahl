@@ -11,7 +11,7 @@ Ausführliche Erklärung: [`docs/ENTWICKLUNG.md`](../docs/ENTWICKLUNG.md). Jede 
 | `services.py` | Fachlogik: Code prüfen, Stimme abgeben, Urne leeren, auszählen, Stichwahl-Empfehlung |
 | `security.py` | Passwörter, Anmeldung/Rollen, CSRF-Schutz, Sperre bei Fehlversuchen, Protokoll |
 | `accounts.py` | Benutzer anlegen, Passwort setzen, Ersteinrichtung (Einrichtungscode) |
-| `settings.py` | Einstellungen aus der Datenbank: Schulname, Logo, Adresse im QR-Code |
+| `settings.py` | Einstellungen aus der Datenbank: Schulname, Logo, Adresse im QR-Code, Design-Farben (`/theme.css`), Footer-Text/Links, Protokoll-Gestaltung |
 | `candidate_io.py` | Kandidaten exportieren/importieren (Datei, mit strenger Prüfung) |
 | `election_io.py` | Ganze, abgeschlossene Wahlen exportieren/importieren (ZIP mit Prüfsumme, für einen Server-Umzug) |
 | `pdfs.py` | Code-Zettel, Wahlprotokoll und Datenschutz-Erklärung als PDFs |
