@@ -5,7 +5,6 @@
 {% if not editable and e.source == 'manual' %}<div class="alert error">🔒 Das Ergebnis ist veröffentlicht. Zum Ändern zuerst die Veröffentlichung zurücknehmen.</div>
 {% elif not editable %}<div class="alert error">🔒 Nach dem Start können Wahlgänge und Kandidat/innen nicht mehr geändert werden.</div>{% endif %}
 
-{% if e.kind != 'sga' %}
 <section class="card">
   <form method="post" action="/admin/elections/{{ e.id }}/show-class" class="row gap wrap">
     <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
@@ -15,7 +14,6 @@
   </form>
   <p class="muted small">Ausschalten, wenn die Kandidat/innen keiner Schulklasse angehören (z. B. Lehrkräfte).</p>
 </section>
-{% endif %}
 
 <section class="card">
   <h2>Sichern &amp; übernehmen</h2>
@@ -54,13 +52,13 @@
     <li>
       <div class="row gap">
         {% if c.image_id %}<img class="avatar" src="/media/candidate/{{ c.id }}" alt="">{% else %}<span class="avatar ph">{{ c.name[:1] }}</span>{% endif %}
-        <div class="grow"><strong>{{ c.name }}</strong>{% if c.info or (e.show_class and e.kind != 'sga') %}<br><span class="muted small">{{ c.info or 'keine Klasse angegeben' }}</span>{% endif %}</div>
+        <div class="grow"><strong>{{ c.name }}</strong>{% if c.info or e.show_class %}<br><span class="muted small">{{ c.info or 'keine Klasse angegeben' }}</span>{% endif %}</div>
         {% if editable %}
         <details class="inlinedet"><summary class="btn small">Bearbeiten</summary>
           <form method="post" action="/admin/candidates/{{ c.id }}/edit" enctype="multipart/form-data" class="editform">
             <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
             <label>Name<input name="name" value="{{ c.name }}" required></label>
-            {% if e.show_class and e.kind != 'sga' %}<label>Klasse / Info<input name="info" value="{{ c.info }}"></label>{% endif %}
+            {% if e.show_class %}<label>Klasse / Info<input name="info" value="{{ c.info }}"></label>{% endif %}
             <label>Neues Foto<input type="file" name="photo" accept="image/png,image/jpeg,image/webp"></label>
             {% if c.image_id %}<label class="check"><input type="checkbox" name="remove_photo" value="1"> Foto entfernen</label>{% endif %}
             <button class="btn primary small">Speichern</button>
@@ -79,7 +77,7 @@
     <h3>Kandidat/in hinzufügen</h3>
     <div class="grid3b">
       <label>Name<input name="name" required></label>
-      {% if e.show_class and e.kind != 'sga' %}<label>Klasse<input name="info" placeholder="z. B. 4AHET"></label>{% endif %}
+      {% if e.show_class %}<label>Klasse<input name="info" placeholder="z. B. 4AHET"></label>{% endif %}
       <label>Foto (JPG/PNG/WebP)<input type="file" name="photo" accept="image/png,image/jpeg,image/webp"></label>
     </div>
     <button class="btn primary">+ Hinzufügen</button>

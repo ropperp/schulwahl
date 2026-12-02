@@ -14,7 +14,7 @@
     <ul class="candlist">
       {% for e in elections %}
       <li><label class="check"><input type="checkbox" name="election_id" value="{{ e.id }}">
-        {{ e.name }} <span class="muted small">({{ e.start_at|local }} Uhr{% if e.kind == 'sga' %}, SGA{% endif %})</span></label></li>
+        {{ e.name }} <span class="muted small">({{ e.start_at|local }} Uhr{% if e.kind == 'sga' %}, Punktewahl{% endif %})</span></label></li>
       {% endfor %}
     </ul>
     <button class="btn primary big" type="submit">Ausgewählte exportieren (ZIP)</button>

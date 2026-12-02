@@ -5,9 +5,9 @@
 <div class="row between pagehead"><h1>Wahlen</h1>
   <div class="row gap wrap">
     <a class="btn primary" href="/admin/elections/wizard">+ Wahl erstellen</a>
-    {{ info("Fragt Schritt für Schritt ab: Einzelstimme oder Punktesystem (SGA = Schulgemeinschaftsausschuss, "
-           "die Wahl der Lehrervertreter/innen dorthin), dann die Stimmabgabemethode, dann Details und "
-           "Kandidat/innen.") }}
+    {{ info("Fragt Schritt für Schritt ab: Einzelstimme oder Punktesystem (für Wahlen mit mehreren zu besetzenden "
+           "Plätzen, z. B. mehrere Vertreter/innen eines Gremiums wie dem Schulgemeinschaftsausschuss), dann die "
+           "Stimmabgabemethode, dann Details und Kandidat/innen.") }}
     {% if user.role == 'admin' %}
     <a class="btn" href="/admin/elections/export">⬇ Export</a>
     <a class="btn" href="/admin/elections/import">⬆ Import</a>
@@ -20,7 +20,7 @@
 <section class="card">
   <div class="row between">
     <div>
-      <h2><a href="/admin/elections/{{ e.id }}">{{ e.name }}</a>{% if e.source == 'manual' %} <span class="tag">nachgetragen</span>{% endif %}{% if e.kind == 'sga' %} <span class="tag">SGA</span>{% endif %}</h2>
+      <h2><a href="/admin/elections/{{ e.id }}">{{ e.name }}</a>{% if e.source == 'manual' %} <span class="tag">nachgetragen</span>{% endif %}{% if e.kind == 'sga' %} <span class="tag">Punktewahl</span>{% endif %}</h2>
       <p class="muted">{{ e.start_at|local }} bis {{ e.end_at|local }} Uhr</p>
     </div>
     <span class="badge {{ s }}">{{ STATUS_LABEL[s] }}</span>

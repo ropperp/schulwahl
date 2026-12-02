@@ -127,15 +127,20 @@ def test_show_class_toggle_hides_and_shows_klasse_field(client, db, election):
     assert db.get(Election, election.id).show_class is True
 
 
-def test_sga_candidates_page_never_shows_klasse_field_even_if_flag_is_left_on(client, db, sga_election):
-    """Verteidigung in der Tiefe: SGA-Kandidat/innen haben strukturell keine Klasse, egal was `show_class` sagt
-    (z. B. bei Wahlen, die nicht über das Formular `create_sga` angelegt wurden)."""
-    sga_election.show_class = True
+def test_sga_candidates_page_honors_show_class_like_any_other_election(client, db, sga_election):
+    """Das Punktesystem ist kein Sonderfall mehr: `show_class` gilt auch bei `kind == 'sga'`, z. B. für eine
+    Schüler/innen-Wahl mit Punktesystem, bei der die Klasse wieder gebraucht wird."""
+    sga_election.show_class = False  # wie `create_sga()` es anlegt
     db.commit()
     admin_login(client)
     r = client.get(f"/admin/elections/{sga_election.id}/candidates")
-    assert 'name="info"' not in r.text
-    assert "Klasse bei Kandidat/innen anzeigen" not in r.text  # Schalter selbst nur bei Standardwahlen
+    assert "Klasse bei Kandidat/innen anzeigen" in r.text  # Schalter ist jetzt auch hier sichtbar
+    assert "keine Klasse angegeben" not in r.text
+
+    sga_election.show_class = True
+    db.commit()
+    r = client.get(f"/admin/elections/{sga_election.id}/candidates")
+    assert "keine Klasse angegeben" in r.text
 
 
 def test_new_sga_election_has_show_class_off_by_default(client, db):
@@ -148,6 +153,42 @@ def test_new_sga_election_has_show_class_off_by_default(client, db):
     from app.models import Election
     e = db.scalar(select(Election).where(Election.name == "SGA Show Class Test"))
     assert e.show_class is False
+
+
+def test_sga_election_can_turn_show_class_on_at_creation(client, db):
+    """Punktesystem ist kein auf die SGA-Lehrervertreter/innen-Wahl festgelegtes System - z. B. für eine
+    Schüler/innen-Wahl mit Punktesystem soll die Klasse von Anfang an mitlaufen können."""
+    token = admin_login(client)
+    r = client.post("/admin/elections/sga", data={
+        "csrf_token": token, "name": "Klassenkomitee-Wahl", "points_start": "6", "token_mode": "envelope",
+        "start_at": "2030-01-01T10:00", "end_at": "2030-01-01T18:00", "show_class": "1",
+    })
+    assert r.status_code == 303
+    from app.models import Election
+    e = db.scalar(select(Election).where(Election.name == "Klassenkomitee-Wahl"))
+    assert e.show_class is True
+
+
+def test_sga_election_race_title_is_free_text_with_fallback_to_election_name(client, db):
+    """Der Wahlgang-Titel ist frei wählbar (nicht mehr fix "SGA-Lehrervertreter/in") - leer gelassen fällt er auf
+    den Namen der Wahl zurück, statt eine feste SGA-Bezeichnung zu erzwingen."""
+    token = admin_login(client)
+    r = client.post("/admin/elections/sga", data={
+        "csrf_token": token, "name": "Klassensprecherkomitee 4A", "race_title": "Klassensprecher/in",
+        "points_start": "6", "token_mode": "envelope", "start_at": "2030-01-01T10:00", "end_at": "2030-01-01T18:00",
+    })
+    assert r.status_code == 303
+    from app.models import Election
+    e = db.scalar(select(Election).where(Election.name == "Klassensprecherkomitee 4A"))
+    assert e.races[0].title == "Klassensprecher/in"
+
+    r = client.post("/admin/elections/sga", data={
+        "csrf_token": token, "name": "Ohne eigenen Wahlgangstitel",
+        "points_start": "6", "token_mode": "envelope", "start_at": "2030-01-01T10:00", "end_at": "2030-01-01T18:00",
+    })
+    assert r.status_code == 303
+    e2 = db.scalar(select(Election).where(Election.name == "Ohne eigenen Wahlgangstitel"))
+    assert e2.races[0].title == "Ohne eigenen Wahlgangstitel"
 
 
 def test_race_rename_move(client, db, election):

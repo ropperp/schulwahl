@@ -331,15 +331,22 @@ def official_protocol_pdf(election, results: list[dict], school_name: str, proto
     mini_style = TableStyle([
         ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
         ("FONTSIZE", (0, 0), (-1, -1), fonts["table"]),
-        ("ALIGN", (2, 0), (2, -1), "RIGHT"),
-        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("ALIGN", (-1, 0), (-1, -1), "RIGHT"),  # letzte Spalte (Stimmen/Punkte) - per Index, da "Klasse" je nach
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),  # Election.show_class mal mit, mal ohne Spalte dazwischen ist
         ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
         ("BOTTOMPADDING", (0, 0), (-1, 0), sp["header_gap"] * mm),  # Abstand Spaltentitel -> erste Datenzeile
     ])  # bewusst ohne Rahmen/Linien
 
     def mini_table(rows: list[list[str]], value_label: str = "Stimmen") -> Table:
-        """Name/Klasse/Stimmen(oder Punkte)-Tabelle ohne Rahmen; ohne Datenzeilen bleiben nur die Spaltentitel übrig."""
-        t = Table([["Name", "Klasse", value_label], *rows], colWidths=[85 * mm, 35 * mm, 25 * mm], hAlign="LEFT")
+        """Name/(Klasse/)Stimmen(oder Punkte)-Tabelle ohne Rahmen; ohne Datenzeilen bleiben nur die Spaltentitel
+        übrig. `rows` sind immer `[name, klasse, wert]` - die Klasse-Spalte entfällt hier, wenn `Election.show_class`
+        aus ist (keine leere, verwirrende Spalte für Kandidat/innen ohne Klassenzuordnung drucken)."""
+        if election.show_class:
+            header, col_widths, body = ["Name", "Klasse", value_label], [85 * mm, 35 * mm, 25 * mm], rows
+        else:
+            header, col_widths = ["Name", value_label], [120 * mm, 25 * mm]
+            body = [[name, value] for name, _klasse, value in rows]
+        t = Table([header, *body], colWidths=col_widths, hAlign="LEFT")
         t.setStyle(mini_style)
         return t
 

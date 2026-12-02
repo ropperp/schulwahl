@@ -155,7 +155,7 @@ def protocol_settings_preview(request: Request, form=Depends(admin_form), db: Se
     location = str(form.get("protocol_location", "")).strip()[:100]
     fonts = {key: _font_from_form(form, key) for key in DEFAULT_FONT_SIZES}
     spacing = {key: _spacing_from_form(form, key) for key in DEFAULT_SPACING}
-    election = SimpleNamespace(name="Vorschau", closed_at=utcnow(), end_at=utcnow())
+    election = SimpleNamespace(name="Vorschau", closed_at=utcnow(), end_at=utcnow(), show_class=True)
     pdf = official_protocol_pdf(election, _preview_results(), cfg["school_name"], logo, "Mia Mustermann",
                                 witnesses=["Max Beispiel", "Lena Beispiel"], location=location, font_sizes=fonts,
                                 spacing=spacing)

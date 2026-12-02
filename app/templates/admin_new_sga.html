@@ -1,16 +1,27 @@
 {% extends "admin_base.html" %}
-{% block title %}Neue SGA-Wahl{% endblock %}
+{% block title %}Neue Punktewahl{% endblock %}
 {% block mainclass %}narrow{% endblock %}
 {% block content %}
 <section class="card">
-  <h1>Neue SGA-Wahl</h1>
-  <p class="muted small">Punktewahl der Lehrervertreter/innen für den Schulgemeinschaftsausschuss. Nur Lehrer/innen
-    wählen, per Einmal-Zugang (kein Code pro Abteilung/Klasse).</p>
+  <h1>Neue Punktewahl</h1>
+  <p class="muted small">Jede Person vergibt per Dropdown an alle Kandidat/innen eine Punktzahl - für Wahlen mit
+    mehreren zu besetzenden Plätzen (z. B. mehrere Vertreter/innen eines Gremiums), bei denen nicht nur eine
+    einzelne Stimme zählt. Ein einziger Wahlgang, per Einmal-Zugang (kein Code pro Abteilung/Klasse).</p>
   {% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
   <form method="post" action="/admin/elections/sga">
     <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
     <label for="name">Name der Wahl</label>
-    <input id="name" name="name" placeholder="SGA-Wahl 2026 (Tagesschule)" maxlength="40" required>
+    <input id="name" name="name" placeholder="z. B. SGA-Wahl 2026 oder Klassensprecherkomitee 4A" maxlength="40" required>
+
+    <label for="race_title">Titel des Wahlgangs</label>
+    <input id="race_title" name="race_title" placeholder="z. B. Vertreter/in im Schulgemeinschaftsausschuss"
+          maxlength="60">
+    <p class="muted small">Erscheint auf Stimmzettel, Beamer und Protokoll. Leer lassen übernimmt den Namen der Wahl.</p>
+
+    <label class="check"><input type="checkbox" name="show_class" value="1">
+      Klasse bei Kandidat/innen anzeigen</label>
+    <p class="muted small">Einschalten, wenn die Kandidat/innen einer Schulklasse angehören (z. B. bei einer
+      Schüler/innen-Wahl mit Punktesystem) - aus, wenn nicht (z. B. Lehrkräfte).</p>
 
     <label for="points_start">Startpunktzahl (Platz 1)</label>
     <input id="points_start" name="points_start" type="number" min="2" max="20" value="6" required>
