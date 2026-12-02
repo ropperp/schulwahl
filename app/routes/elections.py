@@ -14,8 +14,8 @@ from ..db import get_db
 from ..models import Candidate, Department, Election, Image, Race, User, Vote
 from ..pdfs import official_protocol_pdf, protocol_pdf
 from ..security import admin_form, audit, require_staff, staff_form
-from ..services import (STATUS_LABEL, clear_tie_break, compute_results, delete_election, election_status,
-                        name_problem, participation, set_manual_results, set_tie_break, short_name,
+from ..services import (STATUS_LABEL, clear_tie_break, compute_results, delete_election, election_start_problem,
+                        election_status, name_problem, participation, set_manual_results, set_tie_break, short_name,
                         token_participation)
 from ..timeutil import parse_local, utcnow
 from ..web import flash, render
@@ -254,9 +254,13 @@ def manual_results_save(request: Request, election_id: int, form=Depends(staff_f
 
 @router.post("/elections/{election_id}/start-now")
 def start_now(request: Request, election_id: int, form=Depends(staff_form), db: Session = Depends(get_db)):
-    """Startet eine geplante Wahl sofort."""
+    """Startet eine geplante Wahl sofort - nicht, wenn noch Wahlgänge/Kandidat/innen/Codes fehlen (`election_start_problem`)."""
     e = get_election(db, election_id)
     if election_status(e) == "planned":
+        problem = election_start_problem(db, e)
+        if problem:
+            flash(request, problem, "error")
+            return go(f"/admin/elections/{e.id}")
         e.start_at = utcnow()
         if e.end_at <= e.start_at:
             e.end_at = e.start_at + timedelta(hours=8)

@@ -561,6 +561,49 @@ def test_duplicate_import_is_skipped_not_overwritten(client, db, election):
     assert count == 1  # nur der erste Import - der zweite wurde als Duplikat übersprungen
 
 
+def test_export_import_round_trip_preserves_tie_break_decision(client, db, election):
+    """Eine per Los/Münze entschiedene Gleichstand-Gruppe (Race.tie_break_order) darf nach Export/Import nicht
+    wieder zu einem offenen Gleichstand werden - Kandidat-IDs gelten nur auf dem Server, auf dem sie entstanden
+    sind, deshalb muss der Export über Namen laufen (siehe election_io.py)."""
+    school_race = next(r for r in election.races if r.department_id is None)
+    anna, ben = school_race.candidates
+    anna_id, anna_name, ben_id, ben_name = anna.id, anna.name, ben.id, ben.name  # Objekte verfallen nach delete_election()
+    election.closed_at = utcnow()
+    db.commit()
+    db.expire_all()
+
+    admin_login(client)
+    token = csrf(client)
+    r = client.post(f"/admin/races/{school_race.id}/tie-break", data={
+        "csrf_token": token, "value": "0", f"rank_{anna_id}": "1", f"rank_{ben_id}": "2"})
+    assert r.status_code == 303
+    db.expire_all()
+    from app.services import parse_tie_break
+    before = parse_tie_break(school_race)
+
+    name = election.name
+    r = client.post("/admin/elections/export", data={"csrf_token": token, "election_id": [str(election.id)]})
+    assert r.status_code == 200
+    zip_bytes = r.content
+    delete_election(db, election)
+
+    r = client.post("/admin/elections/import/preview", data={"csrf_token": token},
+                    files={"import_file": ("export.zip", zip_bytes, "application/zip")})
+    b64 = re.search(r'name="file_b64" value="([^"]+)"', r.text).group(1)
+    r = client.post("/admin/elections/import/confirm",
+                    data={"csrf_token": token, "file_b64": b64, "selected": ["0"]})
+    assert r.status_code == 303
+
+    with SessionLocal() as db2:
+        imported = db2.scalar(select(Election).where(Election.name == name))
+        imported_race = next(r for r in imported.races if r.department_id is None)
+        after = parse_tie_break(imported_race)
+        assert after  # nicht leer - die Entscheidung wurde übernommen
+        anna_new = next(c.id for c in imported_race.candidates if c.name == anna_name)
+        ben_new = next(c.id for c in imported_race.candidates if c.name == ben_name)
+        assert after == {v: [anna_new, ben_new] for v in before}
+
+
 def test_tampered_export_file_is_rejected_on_import(client, db, election):
     election.closed_at = utcnow()
     db.commit()
@@ -709,3 +752,69 @@ def test_live_mode_wait_page_does_not_show_the_lobby_placeholder_time(client, db
     assert r.status_code == 200 and "Bitte warten" in r.text
     assert "noch nicht gestartet" in r.text
     assert str(e.start_at.year) not in r.text
+
+
+# ---------------------------------------------------------------- Schutz vor ZIP-Bomben beim Import
+
+def _zip_with(name: str, size: int) -> bytes:
+    """Baut ein ZIP mit einer einzigen, stark komprimierbaren Datei - winzig komprimiert, riesig entpackt."""
+    import io
+    import zipfile as zipfile_mod
+    buf = io.BytesIO()
+    with zipfile_mod.ZipFile(buf, "w", zipfile_mod.ZIP_DEFLATED) as zf:
+        zf.writestr(name, b"0" * size)
+    return buf.getvalue()
+
+
+def test_import_rejects_manifest_that_would_decompress_too_large(client, db):
+    from app import election_io
+    zip_bytes = _zip_with(election_io.MANIFEST, election_io.MAX_MANIFEST_BYTES + 1024)
+    assert len(zip_bytes) < 100_000  # winzig komprimiert, trotzdem als "zu groß" erkannt (ohne volles Entpacken)
+    with __import__("pytest").raises(election_io.ImportProblem, match="zu groß"):
+        election_io.parse(zip_bytes)
+
+
+def test_import_rejects_total_uncompressed_size_over_limit(client, db):
+    """Viele für sich genommen harmlose Dateien, die zusammen den Speicher sprengen würden."""
+    import io
+    import zipfile as zipfile_mod
+    from app import election_io
+    buf = io.BytesIO()
+    per_file = 2 * 1024 * 1024
+    with zipfile_mod.ZipFile(buf, "w", zipfile_mod.ZIP_DEFLATED) as zf:
+        zf.writestr(election_io.MANIFEST, b'{"format": "schulwahl-wahlen"}')
+        n = election_io.MAX_TOTAL_UNCOMPRESSED_BYTES // per_file + 2
+        for i in range(n):
+            zf.writestr(f"images/img_{i}.bin", b"0" * per_file)
+    zip_bytes = buf.getvalue()
+    assert len(zip_bytes) < 2_000_000  # komprimiert klein, trotzdem insgesamt riesig beim Entpacken
+    with __import__("pytest").raises(election_io.ImportProblem, match="zu groß"):
+        election_io.parse(zip_bytes)
+
+
+def test_import_skips_oversized_candidate_photo_without_crashing(client, db, election):
+    """Ein einzelnes, zu groß behauptetes Foto darf nicht komplett entpackt werden - der/die Kandidat/in wird
+    stattdessen einfach ohne Foto übernommen (wie bei einem beschädigten Foto)."""
+    import io
+    import zipfile as zipfile_mod
+    from app import election_io, images
+    election.closed_at = utcnow()
+    db.commit()
+    admin_login(client)
+    r = client.post("/admin/elections/export", data={"csrf_token": csrf(client), "election_id": [str(election.id)]})
+    assert r.status_code == 200
+    buf = io.BytesIO(r.content)
+    with zipfile_mod.ZipFile(buf) as zf:
+        manifest = zf.read(election_io.MANIFEST)
+    import json
+    body = json.loads(manifest)
+    # Tauscht keinen echten Foto-Verweis aus - fügt einen riesigen Fake-Eintrag hinzu und verweist probehalber darauf
+    body["elections"][0]["races"][0]["candidates"][0]["photo_file"] = "images/huge.bin"
+    body["checksum"] = election_io._checksum({k: v for k, v in body.items() if k != "checksum"})
+    out = io.BytesIO()
+    with zipfile_mod.ZipFile(out, "w", zipfile_mod.ZIP_DEFLATED) as zf:
+        zf.writestr(election_io.MANIFEST, json.dumps(body))
+        zf.writestr("images/huge.bin", b"0" * (images.MAX_UPLOAD_BYTES + 1024))
+    parsed = election_io.parse(out.getvalue())
+    assert parsed.photo_problems == 1
+    assert parsed.elections[0].races[0].candidates[0].photo is None

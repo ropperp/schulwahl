@@ -8,7 +8,8 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from .. import settings
-from ..models import Candidate, Election, Image
+from ..models import Candidate, Election, Image, Race
+from ..security import current_user
 from ..services import compute_results, election_status, participation, token_participation
 from ..web import render
 
@@ -59,17 +60,33 @@ def logo(db: Session = Depends(get_db)):
 
 
 @router.get("/media/candidate/{candidate_id}")
-def candidate_photo(candidate_id: int, db: Session = Depends(get_db)):
-    """Foto eines Kandidaten; kurz im Speicher gehalten, weil jeder Stimmzettel viele Fotos lädt."""
+def candidate_photo(request: Request, candidate_id: int, db: Session = Depends(get_db)):
+    """Foto eines Kandidaten; kurz im Speicher gehalten, weil jeder Stimmzettel viele Fotos lädt.
+
+    Solange die Wahl noch `planned` ist (vor Wahlbeginn), nur fürs angemeldete Personal sichtbar - sonst ließen
+    sich Kandidatenfotos schon vor der Wahl öffentlich abrufen (fortlaufende IDs), was gerade bei minderjährigen
+    Kandidat/innen problematisch wäre. Sobald die Wahl läuft oder beendet ist, wie bisher öffentlich - der
+    Stimmzettel selbst zeigt dieselben Fotos ja ohnehin schon allen Wahlberechtigten.
+    """
     now = time.monotonic()
     hit = _photo_cache.get(candidate_id)
     if hit and hit[0] > now:
-        return Response(hit[1], media_type=hit[2], headers=_IMAGE_HEADERS)
+        _, data, media_type, needs_auth = hit
+        if needs_auth and current_user(request, db) is None:
+            raise HTTPException(404, "Kein Bild")
+        return Response(data, media_type=media_type, headers=_IMAGE_HEADERS)
     cand = db.get(Candidate, candidate_id)
-    response = _image_response(db, cand.image_id if cand else None)
+    if cand is None:
+        raise HTTPException(404, "Kein Bild")
+    race = db.get(Race, cand.race_id)
+    election = db.get(Election, race.election_id) if race else None
+    needs_auth = election is not None and election_status(election) == "planned"
+    if needs_auth and current_user(request, db) is None:
+        raise HTTPException(404, "Kein Bild")
+    response = _image_response(db, cand.image_id)
     if len(_photo_cache) >= _PHOTO_MAX:
         _photo_cache.clear()
-    _photo_cache[candidate_id] = (now + _PHOTO_TTL, response.body, response.media_type)
+    _photo_cache[candidate_id] = (now + _PHOTO_TTL, response.body, response.media_type, needs_auth)
     return response
 
 

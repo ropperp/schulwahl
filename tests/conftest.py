@@ -32,6 +32,8 @@ def clean_db():
     token_limiter.reset()
     from app import settings
     settings.invalidate()
+    from app.routes.public import _photo_cache
+    _photo_cache.clear()  # IDs werden pro Test neu vergeben (ab 1) - sonst könnten Tests sich einen stehengebliebenen Cache-Eintrag teilen
     yield
 
 
