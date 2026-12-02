@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from . import images
 from .models import Candidate, Department, Election, Image, Race, Vote
-from .services import flush_ballots
+from .services import flush_ballots, parse_tie_break, set_tie_break
 
 FORMAT = "schulwahl-wahlen"
 VERSION = 1
@@ -28,6 +28,13 @@ MAX_ELECTIONS = 200
 MAX_RACES = 50
 MAX_CANDIDATES = 500
 MAX_VOTES = 200_000
+# Schutz vor ZIP-Bomben: `zf.read()` entpackt eine Datei immer vollständig in den Speicher, bevor irgendeine
+# andere Prüfung greift (z. B. Pillows Pixel-Limit) - eine stark komprimierte Datei könnte trotz MAX_FILE_BYTES
+# (gilt nur für die komprimierte ZIP-Datei selbst) beim Entpacken riesig werden. Die unkomprimierte Größe steht
+# im ZIP-Verzeichnis (`ZipInfo.file_size`) und lässt sich OHNE Entpacken prüfen - das passiert deshalb immer
+# zuerst, bevor `zf.read()` auf irgendeine Datei aus dem Archiv aufgerufen wird.
+MAX_MANIFEST_BYTES = 20 * 1024 * 1024
+MAX_TOTAL_UNCOMPRESSED_BYTES = 100 * 1024 * 1024
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 
@@ -85,11 +92,16 @@ def export_elections(db: Session, elections: list[Election]) -> bytes:
                 for cid, pts in db.execute(select(Vote.candidate_id, Vote.points).where(Vote.race_id == race.id))
             ]
             dept = next((d.name for d in e.departments if d.id == race.department_id), None)
+            # Per Los/Münze entschiedene Gleichstände: Kandidat-IDs gelten nur auf diesem Server, deshalb über
+            # Namen exportiert (wie bei den Stimmen oben) und beim Import auf die neu vergebenen IDs abgebildet.
+            tie_break = {str(value): [by_id[cid] for cid in order if cid in by_id]
+                        for value, order in parse_tie_break(race).items()}
             races.append({
                 "title": race.title, "department": dept, "position": race.position,
                 "runoff_kind": race.runoff_kind, "runoff_decision": race.runoff_decision,
                 "voting_mode": race.voting_mode, "points_start": race.points_start,
-                "tiebreak_rule": race.tiebreak_rule, "candidates": cands, "votes": vote_rows,
+                "tiebreak_rule": race.tiebreak_rule, "tie_break": tie_break,
+                "candidates": cands, "votes": vote_rows,
             })
         doc_elections.append({
             "name": e.name, "start_at": _iso(e.start_at), "end_at": _iso(e.end_at), "closed_at": _iso(e.closed_at),
@@ -139,6 +151,7 @@ class ParsedRace:
     tiebreak_rule: str
     candidates: list[ParsedCandidate] = field(default_factory=list)
     votes: list[ParsedVote] = field(default_factory=list)
+    tie_break: dict[int, list[str]] = field(default_factory=dict)
 
 
 @dataclass
@@ -198,6 +211,18 @@ def parse(raw: bytes | None) -> Parsed:
         zf = zipfile.ZipFile(io.BytesIO(raw))
     except zipfile.BadZipFile:
         raise ImportProblem("Das ist keine gültige Export-Datei der Schulwahl (ZIP erwartet).") from None
+    try:
+        infos = zf.infolist()
+    except Exception:  # noqa: BLE001 - defekte ZIP-Daten können je nach Bitfehler verschiedene Fehler auslösen
+        raise ImportProblem("Die Datei ist beschädigt (ungültiges ZIP).") from None
+    if sum(i.file_size for i in infos) > MAX_TOTAL_UNCOMPRESSED_BYTES:
+        raise ImportProblem("Die Datei ist beim Entpacken zu groß (möglicherweise beschädigt oder manipuliert).")
+    try:
+        manifest_info = zf.getinfo(MANIFEST)
+    except KeyError:
+        raise ImportProblem("Die Datei enthält keine elections.json.") from None
+    if manifest_info.file_size > MAX_MANIFEST_BYTES:
+        raise ImportProblem("Die Datei ist beim Entpacken zu groß (möglicherweise beschädigt oder manipuliert).")
     try:
         manifest_raw = zf.read(MANIFEST)
     except KeyError:
@@ -274,6 +299,8 @@ def parse(raw: bytes | None) -> Parsed:
                     try:
                         if not isinstance(photo_file, str):
                             raise ValueError
+                        if zf.getinfo(photo_file).file_size > images.MAX_UPLOAD_BYTES:
+                            raise ValueError  # zu groß beim Entpacken - wie read_upload() bei einem echten Upload
                         cand.photo = images.process(zf.read(photo_file), "candidate")
                     except (KeyError, ValueError, images.ImageError):
                         bad_photos += 1  # Kandidat/in wird ohne Foto übernommen
@@ -294,6 +321,22 @@ def parse(raw: bytes | None) -> Parsed:
                 if pts is not None and not isinstance(pts, int):
                     raise ImportProblem("Ungültige Punktzahl in der Datei.")
                 pr.votes.append(ParsedVote(cand_name, pts))
+            tie_break_raw = rd.get("tie_break") or {}
+            if not isinstance(tie_break_raw, dict):
+                raise ImportProblem("Ungültige Datei: Los-Entscheidung eines Wahlgangs ist kein Objekt.")
+            for value_raw, names_raw in tie_break_raw.items():
+                try:
+                    value = int(value_raw)
+                except (TypeError, ValueError):
+                    raise ImportProblem("Ungültiger Stimmen-/Punktewert bei einer Los-Entscheidung.") from None
+                if not isinstance(names_raw, list) or not names_raw:
+                    raise ImportProblem("Ungültige Datei: Los-Entscheidung ohne Kandidat/innen.")
+                names = []
+                for n in names_raw:
+                    if not isinstance(n, str) or n.lower() not in known:
+                        raise ImportProblem("Los-Entscheidung in der Datei verweist auf unbekannte/n Kandidat/in.")
+                    names.append(n)
+                pr.tie_break[value] = names
             pe.races.append(pr)
         out.append(pe)
     return Parsed(out, bad_photos)
@@ -340,5 +383,8 @@ def apply(db: Session, pe: ParsedElection) -> Election:
         for pv in pr.votes:
             cid = cand_id_by_name.get(pv.candidate.lower()) if pv.candidate else None
             db.add(Vote(id=uuid.uuid4().hex, race_id=race.id, candidate_id=cid, points=pv.points))
+        for value, names in pr.tie_break.items():
+            ids = [cand_id_by_name[n.lower()] for n in names]
+            set_tie_break(race, value, ids)
     db.flush()
     return e

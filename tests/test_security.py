@@ -116,7 +116,9 @@ def test_security_headers_everywhere(client, election):
         assert "default-src 'self'" in csp and "unsafe-inline" not in csp and "unsafe-eval" not in csp, path
         assert "frame-ancestors 'none'" in csp and "base-uri 'none'" in csp and "object-src 'none'" in csp
         assert h["x-frame-options"] == "DENY" and h["x-content-type-options"] == "nosniff"
-        assert h["referrer-policy"] == "no-referrer" and "camera=()" in h["permissions-policy"]
+        # camera=(self), nicht camera=(): der In-Browser-QR-Scanner (/sga/{id}) braucht getUserMedia() auf dieser Origin
+        assert h["referrer-policy"] == "no-referrer" and "camera=(self)" in h["permissions-policy"]
+        assert "microphone=()" in h["permissions-policy"]  # alles andere bleibt verboten
     for path in ["/", "/admin/login"]:
         assert client.get(path).headers["cache-control"] == "no-store"
 
@@ -221,6 +223,58 @@ def test_sql_injection_on_login(client, name):
     token = re.search(r'name="csrf_token" value="([^"]+)"', client.get("/admin/login").text).group(1)
     r = client.post("/admin/login", data={"username": name, "password": "' OR '1'='1", "csrf_token": token})
     assert r.status_code in (400, 401, 429)
+
+
+def _planned_election_with_photo(db):
+    """Baut eine noch nicht gestartete Wahl mit einem fotografierten Kandidaten - für die Zugriffsprüfung auf
+    `/media/candidate/{id}` vor Wahlbeginn."""
+    from datetime import timedelta
+
+    from app.models import Candidate, Election, Image, Race
+    from app.timeutil import utcnow
+    start = utcnow() + timedelta(days=1)
+    e = Election(name="Fotoschutz-Test", start_at=start, end_at=start + timedelta(hours=2))
+    db.add(e)
+    db.flush()
+    race = Race(election_id=e.id, title="Schulsprecher/in", position=0)
+    e.races.append(race)
+    db.flush()
+    img = Image(data=b"fake-png-bytes", content_type="image/png")
+    db.add(img)
+    db.flush()
+    cand = Candidate(race_id=race.id, name="Anna", image_id=img.id)
+    db.add(cand)
+    db.commit()
+    return e, cand
+
+
+def test_candidate_photo_hidden_before_election_starts_for_anonymous_visitors(client, db):
+    """Vor Wahlbeginn dürfen Kandidatenfotos nicht öffentlich erratbar/abrufbar sein (fortlaufende IDs) -
+    gerade bei minderjährigen Kandidat/innen problematisch."""
+    e, cand = _planned_election_with_photo(db)
+    r = client.get(f"/media/candidate/{cand.id}")
+    assert r.status_code == 404
+
+
+def test_candidate_photo_visible_for_staff_before_election_starts(client, db):
+    """Das Backoffice selbst braucht die Foto-Vorschau schon beim Anlegen, also vor Wahlbeginn - deshalb nur für
+    anonyme Besucher/innen gesperrt, nicht fürs angemeldete Personal."""
+    e, cand = _planned_election_with_photo(db)
+    admin_login(client)
+    r = client.get(f"/media/candidate/{cand.id}")
+    assert r.status_code == 200
+
+
+def test_candidate_photo_public_once_election_is_running(client, db):
+    """Sobald die Wahl läuft, zeigt der Stimmzettel dieselben Fotos ohnehin schon allen Wahlberechtigten -
+    ab da bleibt die Route wie bisher öffentlich."""
+    from datetime import timedelta
+    from app.timeutil import utcnow
+    e, cand = _planned_election_with_photo(db)
+    e.start_at = utcnow() - timedelta(minutes=1)
+    db.commit()
+    r = client.get(f"/media/candidate/{cand.id}")
+    assert r.status_code == 200
 
 
 def test_huge_and_negative_ids_are_not_server_errors(client):

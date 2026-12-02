@@ -109,7 +109,9 @@ class SecurityHeaders:
         (b"x-frame-options", b"DENY"),
         (b"referrer-policy", b"no-referrer"),
         (b"content-security-policy", _CSP.encode()),
-        (b"permissions-policy", b"camera=(), microphone=(), geolocation=(), payment=(), usb=()"),
+        # camera=(self): der In-Browser-QR-Scanner (static/sga_scan.js) braucht getUserMedia() auf /sga/{id} -
+        # ohne das wäre die Kamera-Erlaubnis durch den Browser selbst blockiert, bevor der Nutzer überhaupt gefragt wird.
+        (b"permissions-policy", b"camera=(self), microphone=(), geolocation=(), payment=(), usb=()"),
         (b"cross-origin-opener-policy", b"same-origin"),
         (b"cross-origin-resource-policy", b"same-origin"),
     ]

@@ -91,6 +91,87 @@ def test_invalid_time_window_rejected(client):
     assert r.status_code == 400
 
 
+def test_start_now_blocked_without_any_race(client, db):
+    """Sofort-Start darf keine Codes verbrauchen lassen, wenn es noch gar nichts zum Wählen gibt."""
+    token = admin_login(client)
+    start = utcnow() + timedelta(days=1)
+    e = Election(name="Leere Wahl", start_at=start, end_at=start + timedelta(hours=2))
+    db.add(e)
+    db.commit()
+    r = client.post(f"/admin/elections/{e.id}/start-now", data={"csrf_token": token})
+    assert r.status_code == 303
+    db.expire_all()
+    assert e.start_at == start  # nicht gestartet
+
+
+def test_start_now_blocked_without_candidates(client, db):
+    from app.models import Department, Race
+    token = admin_login(client)
+    start = utcnow() + timedelta(days=1)
+    e = Election(name="Wahl ohne Kandidat-innen", start_at=start, end_at=start + timedelta(hours=2))
+    db.add(e)
+    db.flush()
+    dept = Department(election_id=e.id, name="Elektrotechnik")
+    db.add(dept)
+    db.flush()
+    e.departments = [dept]
+    e.races.append(Race(title="Schulsprecher/in", position=0))
+    db.commit()
+    make_codes(election=e, db=db, n=1)
+
+    r = client.post(f"/admin/elections/{e.id}/start-now", data={"csrf_token": token})
+    assert r.status_code == 303
+    page = client.get(f"/admin/elections/{e.id}")
+    assert "Noch keine Kandidat" in page.text
+    db.expire_all()
+    assert e.start_at == start
+
+
+def test_start_now_blocked_without_codes(client, db):
+    token = admin_login(client)
+    start = utcnow() + timedelta(days=1)
+    e = Election(name="Wahl ohne Codes", start_at=start, end_at=start + timedelta(hours=2))
+    db.add(e)
+    db.flush()
+    from app.models import Candidate, Race
+    race = Race(title="Schulsprecher/in", position=0)
+    e.races.append(race)
+    db.flush()
+    race.candidates = [Candidate(name="Anna"), Candidate(name="Ben")]
+    db.commit()
+
+    r = client.post(f"/admin/elections/{e.id}/start-now", data={"csrf_token": token})
+    assert r.status_code == 303
+    page = client.get(f"/admin/elections/{e.id}")
+    assert "keine Codes" in page.text
+    db.expire_all()
+    assert e.start_at == start
+
+
+def test_start_now_succeeds_when_ready(client, db):
+    from app.models import Candidate, Department, Race
+    token = admin_login(client)
+    start = utcnow() + timedelta(days=1)
+    e = Election(name="Vollständige Wahl", start_at=start, end_at=start + timedelta(hours=2))
+    db.add(e)
+    db.flush()
+    dept = Department(election_id=e.id, name="Elektrotechnik")
+    db.add(dept)
+    db.flush()
+    e.departments = [dept]
+    race = Race(title="Schulsprecher/in", position=0)
+    e.races.append(race)
+    db.flush()
+    race.candidates = [Candidate(name="Anna"), Candidate(name="Ben")]
+    db.commit()
+    make_codes(election=e, db=db, n=1)
+
+    r = client.post(f"/admin/elections/{e.id}/start-now", data={"csrf_token": token})
+    assert r.status_code == 303
+    db.expire_all()
+    assert e.start_at <= utcnow()
+
+
 def test_overview_and_dashboard_auto_refresh_while_planned_or_running(client, db):
     """Damit eine verschobene Startzeit nicht erst nach manuellem Neuladen sichtbar wird (Status ist ohnehin
     rein zeitbasiert - hier geht es nur um die Anzeige im Browser, nicht die Berechnung selbst)."""

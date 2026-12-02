@@ -68,6 +68,30 @@ def election_status(e: Election, now: datetime | None = None) -> str:
 STATUS_LABEL = {"planned": "Geplant", "running": "Läuft", "ended": "Beendet"}
 
 
+def election_start_problem(db: Session, election: Election) -> str:
+    """Prüft vor einem manuellen Sofort-Start (`/elections/{id}/start-now`), ob überhaupt sinnvoll abgestimmt werden
+
+    kann - leerer String, wenn alles passt, sonst eine Fehlermeldung. Verhindert, dass Codes/Zugänge verbraucht
+    werden, ohne dass es etwas zum Wählen gibt (kein Wahlgang, kein Wahlgang mit Kandidat/innen, oder noch gar
+    keine Codes/Zugänge erzeugt). Betrifft nur den manuellen Sofort-Start - der reguläre, zeitbasierte Übergang
+    von `planned` zu `running` wird davon NICHT geprüft (siehe CLAUDE.md „Wahlgeheimnis“: der Status braucht nie
+    eine manuelle Aktion; das hier ist eine zusätzliche Hürde nur für den expliziten „Jetzt starten“-Knopf).
+    """
+    races = db.scalars(select(Race).where(Race.election_id == election.id).options(selectinload(Race.candidates))).all()
+    if not races:
+        return "Diese Wahl hat noch keinen Wahlgang - bitte zuerst Kandidat/innen anlegen."
+    races_without_candidates = [r.title for r in races if not r.candidates]
+    if races_without_candidates:
+        return f"Noch keine Kandidat/innen für: {', '.join(races_without_candidates)}."
+    if election.kind == "sga":
+        has_access = db.scalar(select(func.count()).select_from(Token).where(Token.election_id == election.id))
+    else:
+        has_access = db.scalar(select(func.count()).select_from(Code).where(Code.election_id == election.id))
+    if not has_access:
+        return "Es wurden noch keine Codes/Zugänge erzeugt - die Wahl wäre für niemanden erreichbar."
+    return ""
+
+
 # ---------------------------------------------------------------- Codes
 
 def normalize_code(raw: str | None) -> str:
