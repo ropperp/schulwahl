@@ -24,7 +24,7 @@
       <li><label class="check"><input type="checkbox" name="selected" value="{{ loop.index0 }}" checked>
         <strong>{{ pe.name }}</strong>
         <span class="muted small">({{ pe.start_at.strftime('%d.%m.%Y %H:%M') }}–{{ pe.end_at.strftime('%H:%M') }} Uhr,
-          {{ pe.races|length }} Wahlgänge, {{ pe.candidate_count }} Kandidat/innen, {{ pe.vote_count }} Stimmen-Einträge{% if pe.kind == 'sga' %}, SGA{% endif %})</span>
+          {{ pe.races|length }} Wahlgänge, {{ pe.candidate_count }} Kandidat/innen, {{ pe.vote_count }} Stimmen-Einträge{% if pe.kind == 'sga' %}, Punktewahl{% endif %})</span>
       </label></li>
       {% endfor %}
     </ul>

@@ -265,11 +265,13 @@ async def sga_submit(request: Request, db: Session = Depends(get_db)):
     return render(request, "done.html")
 
 
-# ------------------------------------------------------------ Backoffice: SGA-Wahl anlegen
+# ------------------------------------------------------------ Backoffice: Punktewahl anlegen (`kind == "sga"`)
 
 @router.get("/admin/elections/new-sga")
 def new_sga_form(request: Request, _=Depends(require_staff)):
-    """Formular „Neue SGA-Wahl“."""
+    """Formular „Neue Punktewahl“ (intern weiterhin `kind == "sga"` - ursprünglich für die SGA-Wahl gebaut, aber
+    ein allgemeines Punktesystem: Titel, Kandidat/innen und „Klasse anzeigen“ sind frei wählbar, nicht auf die
+    SGA-Lehrervertreter/innen-Wahl festgelegt)."""
     start = utcnow().replace(second=0, microsecond=0) + timedelta(days=1)
     return render(request, "admin_new_sga.html", start=input_local(start),
                  end=input_local(start + timedelta(hours=8)), error=None)
@@ -277,8 +279,11 @@ def new_sga_form(request: Request, _=Depends(require_staff)):
 
 @router.post("/admin/elections/sga")
 def create_sga(request: Request, form=Depends(staff_form), db: Session = Depends(get_db)):
-    """Legt eine SGA-Wahl mit genau einem Punktewahl-Wahlgang an."""
+    """Legt eine Punktewahl mit genau einem Punktewahl-Wahlgang an (frei benennbarer Titel, `race_title` - fällt
+    auf den Namen der Wahl zurück, wenn leer gelassen)."""
     name = str(form.get("name", "")).strip()
+    race_title = str(form.get("race_title", "")).strip()[:60]
+    show_class = str(form.get("show_class", "")) == "1"
     token_mode = str(form.get("token_mode", "")) if form.get("token_mode") in ("live", "desk") else "envelope"
     try:
         points_start = int(str(form.get("points_start", "6")))
@@ -308,14 +313,14 @@ def create_sga(request: Request, form=Depends(staff_form), db: Session = Depends
     if error:
         return render(request, "admin_new_sga.html", 400, error=error,
                       start=form.get("start_at", ""), end=form.get("end_at", ""))
-    e = Election(name=name, start_at=start, end_at=end, kind="sga", token_mode=token_mode, show_class=False)
+    e = Election(name=name, start_at=start, end_at=end, kind="sga", token_mode=token_mode, show_class=show_class)
     db.add(e)
     db.flush()
-    e.races.append(Race(election_id=e.id, title="SGA-Lehrervertreter/in", voting_mode="points",
+    e.races.append(Race(election_id=e.id, title=race_title or name, voting_mode="points",
                         points_start=points_start, position=0))
     audit(db, request, "sga_election_created", name)
     db.commit()
-    flash(request, "SGA-Wahl angelegt. Als Nächstes die Kandidat/innen eintragen.")
+    flash(request, "Punktewahl angelegt. Als Nächstes die Kandidat/innen eintragen.")
     return go(f"/admin/elections/{e.id}/candidates")
 
 

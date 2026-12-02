@@ -373,3 +373,29 @@ def test_dashboard_shows_protocol_button_for_sga_too(client, db, sga_election):
     dashboard = client.get(f"/admin/elections/{sga_election.id}/dashboard")
     assert f"/admin/elections/{sga_election.id}/protocol.pdf" in dashboard.text
     assert f"/admin/elections/{sga_election.id}/protocol-form.pdf" in dashboard.text
+
+
+def test_protocol_form_omits_klasse_column_when_show_class_is_off(client, db, election):
+    """Election.show_class gilt auch im Papierform-Protokoll: aus heißt keine (leere) "Klasse"-Spalte drucken."""
+    token = admin_login(client)
+    election.show_class = False
+    db.commit()
+    client.post(f"/admin/elections/{election.id}/close", data={"csrf_token": token})
+    r = client.get(f"/admin/elections/{election.id}/protocol-form.pdf")
+    assert r.status_code == 200 and r.content.startswith(b"%PDF")
+    text = _pdf_text(r.content)
+    if text is not None:
+        assert "Klasse" not in text
+
+
+def test_sga_protocol_form_omits_klasse_column_when_show_class_is_off(client, db, sga_election):
+    token = admin_login(client)
+    sga_election.show_class = False
+    db.commit()
+    _cast_full_points(client, db, sga_election)
+    client.post(f"/admin/elections/{sga_election.id}/close", data={"csrf_token": token})
+    r = client.get(f"/admin/elections/{sga_election.id}/protocol-form.pdf")
+    text = _pdf_text(r.content)
+    if text is not None:
+        assert "Klasse" not in text
+        assert "Punkte" in text

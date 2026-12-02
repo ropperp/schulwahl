@@ -14,10 +14,20 @@
     <input id="name" name="name" placeholder="{{ 'SGA-Wahl 2026' if kind == 'sga' else 'Schulsprecherwahl 2026' }}" maxlength="40" required>
 
     {% if kind == 'sga' %}
+    <label for="race_title">Titel des Wahlgangs</label>
+    <input id="race_title" name="race_title" placeholder="z. B. Vertreter/in im Schulgemeinschaftsausschuss"
+          maxlength="60">
+    <p class="muted small">Erscheint auf Stimmzettel, Beamer und Protokoll. Leer lassen übernimmt den Namen der Wahl.</p>
+
     <label for="points_start">Startpunktzahl (Platz 1)</label>
     <input id="points_start" name="points_start" type="number" min="2" max="20" value="6" required>
     <p class="muted small">Platz 1 bekommt diese Punktzahl, jeder weitere Platz einen weniger (mindestens 1 Punkt).
       Bei 4 Kandidat/innen und Startpunktzahl 6 also 6, 5, 4, 3.</p>
+
+    <label class="check"><input type="checkbox" name="show_class" value="1">
+      Klasse bei Kandidat/innen anzeigen</label>
+    <p class="muted small">Einschalten, wenn die Kandidat/innen einer Schulklasse angehören (z. B. bei einer
+      Schüler/innen-Wahl mit Punktesystem) - aus, wenn nicht (z. B. Lehrkräfte).</p>
     {% endif %}
 
     {% if token_mode != 'live' %}
