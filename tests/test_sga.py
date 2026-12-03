@@ -7,8 +7,8 @@ from sqlalchemy import func, select
 
 from app.db import SessionLocal
 from app.models import Candidate, Election, PendingBallot, Race, Token, Vote
-from app.services import (ALPHABET, CODE_LENGTH, VoteError, cast_ranked_vote, decide_points, delete_election,
-                          points_for_rank)
+from app.services import (ALPHABET, CODE_LENGTH, VoteError, cast_ranked_vote, claim_token, decide_points,
+                          delete_election, points_for_rank)
 from app.timeutil import utcnow
 from tests.conftest import admin_login, ballot_choices, csrf, make_codes, make_tokens
 
@@ -502,6 +502,30 @@ def test_concurrent_submit_counts_exactly_one_vote(client, db, sga_election):
     [t.join() for t in threads]
     assert results.count("ok") == 1
     assert db.scalar(select(func.count()).select_from(PendingBallot)) == 4
+
+
+def test_concurrent_first_scan_of_the_same_token_only_claims_it_once(db, sga_election):
+    """Regression: zwei Geräte scannen gleichzeitig denselben, noch nicht ausgegebenen Token - jedes lädt den
+    Token dabei noch mit `used=False` (keines der beiden Requests hat zu diesem Zeitpunkt schon committet), eine
+    reine `if token.used`-Prüfung im Aufrufer (`routes/sga.py` `_enter_with_token`) sieht also bei beiden False.
+    `claim_token()` muss trotzdem nur EINEN der beiden gewinnen lassen (atomare UPDATE-Bedingung, Rückgabewert)."""
+    tok_str = make_tokens(db, sga_election, 1)[0]
+    results = []
+
+    def run():
+        with SessionLocal() as s:
+            tok = s.scalar(select(Token).where(Token.token == tok_str))
+            if tok.used:
+                # Entspricht der Vorab-Prüfung in _enter_with_token() - wäre schon vorher mit dem
+                # "schon eingescannt"-Konflikt abgelehnt worden, ruft claim_token() gar nicht erst auf.
+                results.append(False)
+                return
+            results.append(claim_token(s, tok))
+
+    threads = [threading.Thread(target=run) for _ in range(6)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert results.count(True) == 1
 
 
 # ---------------------------------------------------------------- Export/Import ganzer Wahlen

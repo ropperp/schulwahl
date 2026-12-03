@@ -1,11 +1,13 @@
 """Live-/Wahlbüro-Modus auch für Standardwahlen (nicht nur SGA): Beamer zeigt Codes statt Tokens."""
 import re
+import threading
 from datetime import timedelta
 
 from sqlalchemy import select
 
+from app.db import SessionLocal
 from app.models import Code, Election
-from app.services import generate_codes
+from app.services import claim_code, generate_codes
 from app.timeutil import fmt_local, input_local, utcnow
 from tests.conftest import admin_login, csrf, make_codes
 
@@ -193,6 +195,33 @@ def test_resume_bypasses_the_already_claimed_check(client, db):
     client.get(f"/c/{code}")
     r = client.get(f"/c/{code}?resume=1")
     assert r.status_code == 200 and 'name="race_' in r.text
+
+
+def test_concurrent_first_scan_of_the_same_code_only_claims_it_once(db):
+    """Regression (echter Bugreport): zwei Schüler/innen scannen gleichzeitig denselben, noch nicht
+    ausgegebenen Code - jedes Gerät lädt den Code dabei noch mit `claimed=False` (keiner der beiden Requests
+    hat zu diesem Zeitpunkt schon committet), eine reine `if code.claimed`-Prüfung im Aufrufer
+    (`routes/vote.py` `index_with_code`) sieht also bei beiden False und beide kämen auf den Stimmzettel.
+    `claim_code()` muss trotzdem nur EINEN der beiden gewinnen lassen (atomare UPDATE-Bedingung, Rückgabewert)."""
+    e, dept, race = _running_desk_election(db)
+    generate_codes(db, e, dept, 1)
+    code_str = db.scalar(select(Code).where(Code.election_id == e.id)).code
+    results = []
+
+    def run():
+        with SessionLocal() as s:
+            c = s.scalar(select(Code).where(Code.code == code_str))
+            if c.claimed:
+                # Entspricht der Vorab-Prüfung in index_with_code() - wäre schon vorher mit dem
+                # "schon eingescannt"-Konflikt abgelehnt worden, ruft claim_code() gar nicht erst auf.
+                results.append(False)
+                return
+            results.append(claim_code(s, c))
+
+    threads = [threading.Thread(target=run) for _ in range(6)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert results.count(True) == 1
 
 
 def test_desk_code_can_still_vote_after_claim(client, db):
