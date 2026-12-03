@@ -11,12 +11,13 @@
 </nav>
 <section class="card">
   <h2>Farben</h2>
-  <p class="muted small">Primärfarbe (Kopf-/Fußzeile, dunkler Grund) und Akzentfarbe (Buttons, Links, Hervorhebungen).
-    Gilt für die ganze Website, nicht für gedruckte PDFs (die bleiben aus Tonergründen schwarz/weiß) und nicht für
-    die Abteilungsfarben.</p>
+  <p class="muted small">Primärfarbe (Kopf-/Fußzeile, dunkler Grund), Akzentfarbe (Buttons, Links, Hervorhebungen)
+    und Schriftfarbe (Text auf Kopf-/Fußzeile und auf Buttons - z. B. auf Schwarz umstellen, wenn Primär- oder
+    Akzentfarbe hell sind, etwa Gelb). Gilt für die ganze Website, nicht für gedruckte PDFs (die bleiben aus
+    Tonergründen schwarz/weiß) und nicht für die Abteilungsfarben.</p>
   <form method="post" action="/admin/settings/design">
     <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
-    <div class="grid2">
+    <div class="grid3b">
       <div>
         <label for="color_dark">Primärfarbe</label>
         <input id="color_dark" name="color_dark" type="color" value="{{ cfg.color_dark }}">
@@ -25,16 +26,21 @@
         <label for="color_accent">Akzentfarbe</label>
         <input id="color_accent" name="color_accent" type="color" value="{{ cfg.color_accent }}">
       </div>
+      <div>
+        <label for="color_text">Schriftfarbe (Kopf/Buttons)</label>
+        <input id="color_text" name="color_text" type="color" value="{{ cfg.color_text }}">
+      </div>
     </div>
-    <p class="muted small">Kontrast der Primärfarbe zu weißer Schrift: {{ contrast }} (empfohlen mindestens 3 -
-      niedrigere Werte werden beim Speichern mit einem Hinweis gemeldet, aber nicht blockiert).</p>
+    <p class="muted small">Kontrast der Schriftfarbe: {{ contrast_dark }} zur Primärfarbe, {{ contrast_accent }}
+      zur Akzentfarbe (empfohlen jeweils mindestens 3 - niedrigere Werte werden beim Speichern mit einem Hinweis
+      gemeldet, aber nicht blockiert).</p>
     <div class="row gap wrap">
       <button class="btn primary big" type="submit">Speichern</button>
     </div>
   </form>
   <form method="post" action="/admin/settings/design/reset" data-confirm="Design auf die Vorgabe zurücksetzen?">
     <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
-    <button class="btn" type="submit">Standard wiederherstellen ({{ defaults.color_dark }} / {{ defaults.color_accent }})</button>
+    <button class="btn" type="submit">Standard wiederherstellen ({{ defaults.color_dark }} / {{ defaults.color_accent }} / {{ defaults.color_text }})</button>
   </form>
 </section>
 {% endblock %}

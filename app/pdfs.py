@@ -3,7 +3,7 @@ import io
 
 from reportlab.graphics import renderPDF
 from reportlab.graphics.barcode import qr
-from reportlab.graphics.shapes import Drawing
+from reportlab.graphics.shapes import Drawing, Rect
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
@@ -66,12 +66,19 @@ def _qr(c: canvas.Canvas, url: str, x: float, y: float, size: float) -> None:
 
 
 def qr_svg(url: str, size_px: int = 400) -> bytes:
-    """QR-Code als SVG (für die Beamer-Anzeige; rein aus `reportlab` ohne weitere Abhängigkeit, anders als PNG)."""
+    """QR-Code als SVG (für die Beamer-Anzeige; rein aus `reportlab` ohne weitere Abhängigkeit, anders als PNG).
+
+    Immer schwarz auf weiß (eigenes weißes Rechteck als Hintergrund, unabhängig vom Design): die Website zeigt die
+    Datei direkt in einer `<img>`, ohne eigenen Hintergrund (transparentes SVG) - im dunklen Design oder bei einer
+    hellen Design-Akzentfarbe (Einstellungen → Design) wäre ein transparenter QR-Code sonst auf dem jeweiligen
+    Seitenhintergrund kaum oder gar nicht erkennbar/scanbar.
+    """
     from reportlab.graphics import renderSVG
 
     widget = qr.QrCodeWidget(url, barLevel="M")
     x0, y0, x1, y1 = widget.getBounds()
     d = Drawing(size_px, size_px, transform=[size_px / (x1 - x0), 0, 0, size_px / (y1 - y0), 0, 0])
+    d.add(Rect(x0, y0, x1 - x0, y1 - y0, fillColor=colors.white, strokeColor=None))
     d.add(widget)
     return renderSVG.drawToString(d).encode("utf-8")
 

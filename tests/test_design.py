@@ -224,3 +224,12 @@ def test_header_is_single_row_with_menu_instead_of_inline_links(client):
     css = client.get("/static/style.css").text
     assert ".brand.has-logo span { display: none; }" in css                       # auf dem Handy nur Logo, kein Zeilenumbruch
     assert "input[type=datetime-local]" in css and "min-width: 0" in css           # Datumsfelder bleiben in der Karte
+
+
+def test_beamer_qr_svg_has_a_white_background_rect_for_contrast():
+    """`qr_svg()` wird als transparentes `<img>` direkt auf einer Design-Seite angezeigt (dunkles Design oder eine
+    helle, einstellbare Akzentfarbe) - ohne eigenen weißen Hintergrund wäre der schwarze QR-Code darauf kaum oder
+    gar nicht erkennbar/scanbar."""
+    from app.pdfs import qr_svg
+    svg = qr_svg("https://wahl.test/t/ABCDEF").decode()
+    assert "fill: rgb(100%,100%,100%)" in svg  # eigenes weißes Rechteck als Hintergrund (reportlab-SVG-Syntax)
