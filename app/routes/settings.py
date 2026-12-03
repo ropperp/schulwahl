@@ -56,30 +56,37 @@ def settings_save(request: Request, form=Depends(admin_form), db: Session = Depe
 
 @router.get("/settings/design")
 def design_settings_page(request: Request, _=Depends(require_admin)):
-    """Reiter „Design“: Primär- und Akzentfarbe, mit Kontrast-Hinweis und „Standard wiederherstellen“."""
+    """Reiter „Design“: Primär-, Akzent- und Schriftfarbe, mit Kontrast-Hinweis und „Standard wiederherstellen“."""
     cfg = app_settings.get()
-    contrast = round(app_settings.contrast_ratio(cfg["color_dark"], "#ffffff"), 1)
-    return render(request, "admin_settings_design.html", cfg=cfg, contrast=contrast,
+    contrast_dark = round(app_settings.contrast_ratio(cfg["color_dark"], cfg["color_text"]), 1)
+    contrast_accent = round(app_settings.contrast_ratio(cfg["color_accent"], cfg["color_text"]), 1)
+    return render(request, "admin_settings_design.html", cfg=cfg, contrast_dark=contrast_dark,
+                 contrast_accent=contrast_accent,
                  defaults={"color_dark": app_settings.DEFAULT_COLOR_DARK,
-                           "color_accent": app_settings.DEFAULT_COLOR_ACCENT})
+                           "color_accent": app_settings.DEFAULT_COLOR_ACCENT,
+                           "color_text": app_settings.DEFAULT_COLOR_TEXT})
 
 
 @router.post("/settings/design")
 def design_settings_save(request: Request, form=Depends(admin_form), db: Session = Depends(get_db)):
-    """Speichert Primär- und Akzentfarbe; warnt (aber blockiert nicht) bei zu schwachem Kontrast zu Weiß."""
+    """Speichert Primär-, Akzent- und Schriftfarbe; warnt (aber blockiert nicht) bei zu schwachem Kontrast
+
+    zwischen Schriftfarbe und Primär-/Akzentfarbe (z. B. weiße Schrift auf einer hellen Akzentfarbe wie Gelb)."""
     dark = app_settings.valid_hex_color(str(form.get("color_dark", "")))
     accent = app_settings.valid_hex_color(str(form.get("color_accent", "")))
-    if not dark or not accent:
+    text = app_settings.valid_hex_color(str(form.get("color_text", "")))
+    if not dark or not accent or not text:
         flash(request, "Bitte gültige Farben im Format #rrggbb angeben.", "error")
         return go("/admin/settings/design")
-    app_settings.save(db, app_settings.get()["school_name"], colors={"color_dark": dark, "color_accent": accent})
+    app_settings.save(db, app_settings.get()["school_name"],
+                      colors={"color_dark": dark, "color_accent": accent, "color_text": text})
     audit(db, request, "settings_changed", "Design-Farben")
     db.commit()
     warnings = []
-    if app_settings.contrast_ratio(dark, "#ffffff") < 3:
-        warnings.append("Die Primärfarbe hat wenig Kontrast zur weißen Schrift im Kopf-/Fußbereich - schwer lesbar.")
-    if app_settings.contrast_ratio(accent, "#ffffff") < 3:
-        warnings.append("Die Akzentfarbe hat wenig Kontrast zur weißen Schrift auf Buttons - schwer lesbar.")
+    if app_settings.contrast_ratio(dark, text) < 3:
+        warnings.append("Die Schriftfarbe hat wenig Kontrast zur Primärfarbe im Kopf-/Fußbereich - schwer lesbar.")
+    if app_settings.contrast_ratio(accent, text) < 3:
+        warnings.append("Die Schriftfarbe hat wenig Kontrast zur Akzentfarbe auf Buttons - schwer lesbar.")
     flash(request, "Design gespeichert." + ((" Achtung: " + " ".join(warnings)) if warnings else ""),
          "error" if warnings else "ok")
     return go("/admin/settings/design")
@@ -87,10 +94,11 @@ def design_settings_save(request: Request, form=Depends(admin_form), db: Session
 
 @router.post("/settings/design/reset")
 def design_settings_reset(request: Request, form=Depends(admin_form), db: Session = Depends(get_db)):
-    """Setzt Primär- und Akzentfarbe auf die HTL-1-Vorgabewerte zurück."""
+    """Setzt Primär-, Akzent- und Schriftfarbe auf die HTL-1-Vorgabewerte zurück."""
     app_settings.save(db, app_settings.get()["school_name"],
                       colors={"color_dark": app_settings.DEFAULT_COLOR_DARK,
-                              "color_accent": app_settings.DEFAULT_COLOR_ACCENT})
+                              "color_accent": app_settings.DEFAULT_COLOR_ACCENT,
+                              "color_text": app_settings.DEFAULT_COLOR_TEXT})
     audit(db, request, "settings_changed", "Design-Farben zurückgesetzt")
     db.commit()
     flash(request, "Design auf die Vorgabe zurückgesetzt.")

@@ -21,6 +21,7 @@ _loaded_at = 0.0
 # Vorgabefarben (HTL-1-Designrichtlinien, siehe static/style.css) - ändert niemand etwas, bleibt alles wie bisher.
 DEFAULT_COLOR_DARK = "#002f45"
 DEFAULT_COLOR_ACCENT = "#0088ad"
+DEFAULT_COLOR_TEXT = "#ffffff"  # Schrift auf Buttons/Kopf-/Fußzeile - weiß passt zu den Vorgabefarben oben
 
 # Vorgabe-Footer (bisheriger, fest eingetragener HTL1-Inhalt) - als Standardwert, nicht mehr fix im Template.
 DEFAULT_FOOTER = {
@@ -81,16 +82,16 @@ def contrast_ratio(hex1: str, hex2: str) -> float:
 
 def theme_css(cfg: dict) -> str:
     """CSS-Variablen-Überschreibung für die gewählten Farben (`/theme.css`) - style.css definiert alle Werte schon
-    als Vorgabe, hier kommen nur `--accent`/`--btn*`/`--primary`/`--head`/`--glow` (hell UND dunkel) dazu, abgeleitet
-    aus den zwei gewählten Farben (Akzent hell/dunkel abgestuft wie in den Vorgabewerten, Primärfarbe im Dunkelmodus
-    zum Lesen aufgehellt). Alles andere (Hintergrund, Schrift, Abteilungsfarben) bleibt unverändert."""
-    dark, accent = cfg["color_dark"], cfg["color_accent"]
+    als Vorgabe, hier kommen nur `--accent`/`--btn*`/`--primary`/`--head`/`--head-text`/`--glow` (hell UND dunkel)
+    dazu, abgeleitet aus den drei gewählten Farben (Akzent hell/dunkel abgestuft wie in den Vorgabewerten, Primärfarbe
+    im Dunkelmodus zum Lesen aufgehellt). Alles andere (Hintergrund, Schrift, Abteilungsfarben) bleibt unverändert."""
+    dark, accent, text = cfg["color_dark"], cfg["color_accent"], cfg["color_text"]
     btn, btn_hover, primary = _mix(accent, (0, 0, 0), .09), _mix(accent, (0, 0, 0), .22), _mix(accent, (0, 0, 0), .17)
     dark_primary = _mix(accent, (255, 255, 255), .45)
     ar, ag, ab = _hex_to_rgb(accent)
     return (
-        f':root {{ --accent: {accent}; --btn: {btn}; --btn-hover: {btn_hover}; --primary: {primary}; '
-        f'--head: {dark}; --glow: rgba({ar}, {ag}, {ab}, .35); }}\n'
+        f':root {{ --accent: {accent}; --btn: {btn}; --btn-hover: {btn_hover}; --btn-text: {text}; '
+        f'--primary: {primary}; --head: {dark}; --head-text: {text}; --glow: rgba({ar}, {ag}, {ab}, .35); }}\n'
         f':root:not([data-theme="light"]) {{ --primary: {dark_primary}; --glow: rgba({ar}, {ag}, {ab}, .55); }}\n'
         f':root[data-theme="dark"] {{ --primary: {dark_primary}; --glow: rgba({ar}, {ag}, {ab}, .55); }}\n'
     )
@@ -130,6 +131,7 @@ def get() -> dict:
                   "public_url": rows.get("public_url") or config.PUBLIC_URL,
                   "color_dark": valid_hex_color(rows.get("color_dark", "")) or DEFAULT_COLOR_DARK,
                   "color_accent": valid_hex_color(rows.get("color_accent", "")) or DEFAULT_COLOR_ACCENT,
+                  "color_text": valid_hex_color(rows.get("color_text", "")) or DEFAULT_COLOR_TEXT,
                   "footer": {k: (rows[f"footer_{k}"] if f"footer_{k}" in rows else default)
                             for k, default in DEFAULT_FOOTER.items()},
                   "protocol_location": rows.get("protocol_location", "")[:100],
@@ -219,7 +221,7 @@ def save(db: Session, school_name: str, logo: tuple[bytes, str] | None = None, r
         for key, value in protocol_spacing.items():
             _set(db, f"protocol_space_{key}", str(value))
     if colors:
-        for key in ("color_dark", "color_accent"):
+        for key in ("color_dark", "color_accent", "color_text"):
             if key in colors:
                 _set(db, key, colors[key])
     if footer:

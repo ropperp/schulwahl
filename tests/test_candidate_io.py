@@ -183,6 +183,32 @@ def test_bad_file_when_creating_election_creates_nothing(client, db):
     assert db.scalar(select(Election).where(Election.name == "Wahl X")) is None
 
 
+def test_sga_import_always_merges_into_the_single_existing_race_regardless_of_title(client, db):
+    """Punktewahlen haben immer genau einen Wahlgang - ein abweichender Titel in der Importdatei (z. B. aus einer
+    älteren Wahl mit anderem Wahlgang-Namen) darf keinen zweiten, nie befüllten Wahlgang anlegen."""
+    token = admin_login(client)
+    start = utcnow() + timedelta(days=1)
+    r = client.post("/admin/elections/sga", data={
+        "csrf_token": token, "name": "Komitee-Wahl", "race_title": "ndfnjfj", "points_start": "6",
+        "token_mode": "envelope", "start_at": input_local(start), "end_at": input_local(start + timedelta(hours=8)),
+    })
+    assert r.status_code == 303
+    e = db.scalar(select(Election).where(Election.name == "Komitee-Wahl"))
+    assert len(e.races) == 1 and e.races[0].title == "ndfnjfj"
+
+    file_races = [{"title": "SGA-Lehrervertreter/in", "department": None,
+                  "candidates": [{"name": "Wang Chiara"}, {"name": "Wasserbacher Karin"}]}]
+    r = upload(client, token, e, doc(file_races))
+    assert r.status_code == 303
+
+    db.expire_all()
+    races = db.scalars(select(Race).where(Race.election_id == e.id)).all()
+    assert len(races) == 1  # kein zweiter Wahlgang entstanden
+    assert races[0].title == "ndfnjfj"  # Titel bleibt unverändert
+    names = sorted(c.name for c in races[0].candidates)
+    assert names == ["Wang Chiara", "Wasserbacher Karin"]
+
+
 def test_wahlleiter_can_export_and_import(client, db):
     make_user(db)
     token = admin_login(client, "leiter", "wahlleiter-passwort")

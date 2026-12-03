@@ -126,31 +126,42 @@ def parse(raw: bytes | None) -> Parsed:
 
 
 def apply(db: Session, election: Election, parsed: Parsed) -> dict:
-    """Spielt die geprüfte Datei ein (ohne commit). Vorhandene gleichnamige Wahlgänge werden ergänzt, Doppelte übersprungen."""
+    """Spielt die geprüfte Datei ein (ohne commit). Vorhandene gleichnamige Wahlgänge werden ergänzt, Doppelte übersprungen.
+
+    Punktewahlen (`kind == "sga"`) haben architekturell immer **genau einen** Wahlgang (Beamer, Stimmzettel und
+    Auswertung gehen fest davon aus) - importierte Kandidat/innen landen deshalb dort immer im schon vorhandenen
+    einen Wahlgang, unabhängig vom Titel in der Importdatei. Sonst würde ein Titel-Unterschied (z. B. weil der
+    Wahlgang hier frei umbenannt wurde, die Datei aber aus einer älteren Wahl mit anderem Titel stammt) einen
+    zweiten, nie befüllten Wahlgang anlegen - und der neue bliebe beim Abstimmen/Starten ohne Kandidat/innen.
+    """
     db.flush()  # frisch angelegte Wahlgänge (z. B. Standard-Wahlgänge) brauchen ihre IDs
     stats = {"races": 0, "candidates": 0, "skipped": 0, "departments": 0, "photo_problems": parsed.photo_problems}
     depts = {d.name.lower(): d for d in election.departments}
     races = {(r.title.lower(), r.department_id): r for r in election.races}
     position = max((r.position for r in election.races), default=-1) + 1
+    single_race = election.races[0] if election.kind == "sga" and election.races else None
     for pr in parsed.races:
-        dept_id = None
-        if pr.department:
-            dept = depts.get(pr.department.lower())
-            if dept is None:
-                dept = Department(election_id=election.id, name=pr.department)
-                db.add(dept)
+        if single_race is not None:
+            race = single_race
+        else:
+            dept_id = None
+            if pr.department:
+                dept = depts.get(pr.department.lower())
+                if dept is None:
+                    dept = Department(election_id=election.id, name=pr.department)
+                    db.add(dept)
+                    db.flush()
+                    depts[pr.department.lower()] = dept
+                    stats["departments"] += 1
+                dept_id = dept.id
+            race = races.get((pr.title.lower(), dept_id))
+            if race is None:
+                race = Race(election_id=election.id, department_id=dept_id, title=pr.title, position=position)
+                position += 1
+                db.add(race)
                 db.flush()
-                depts[pr.department.lower()] = dept
-                stats["departments"] += 1
-            dept_id = dept.id
-        race = races.get((pr.title.lower(), dept_id))
-        if race is None:
-            race = Race(election_id=election.id, department_id=dept_id, title=pr.title, position=position)
-            position += 1
-            db.add(race)
-            db.flush()
-            races[(pr.title.lower(), dept_id)] = race
-            stats["races"] += 1
+                races[(pr.title.lower(), dept_id)] = race
+                stats["races"] += 1
         known = {c.name.lower() for c in race.candidates}
         for pc in pr.candidates:
             if pc.name.lower() in known:

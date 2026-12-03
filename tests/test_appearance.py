@@ -9,44 +9,66 @@ from tests.conftest import admin_login
 def test_theme_css_reflects_saved_colors(client, db):
     token = admin_login(client)
     r = client.post("/admin/settings/design", data={"csrf_token": token, "color_dark": "#112233",
-                                                     "color_accent": "#445566"})
+                                                     "color_accent": "#445566", "color_text": "#000000"})
     assert r.status_code == 303
     css = client.get("/theme.css").text
     assert "--head: #112233" in css
     assert "--accent: #445566" in css
+    assert "--head-text: #000000" in css and "--btn-text: #000000" in css
 
 
 def test_design_settings_reject_invalid_hex(client, db):
     token = admin_login(client)
     r = client.post("/admin/settings/design", data={"csrf_token": token, "color_dark": "blau",
-                                                     "color_accent": "#445566"})
+                                                     "color_accent": "#445566", "color_text": "#ffffff"})
     assert r.status_code == 303
     page = client.get("/admin/settings/design")
     assert "Bitte gültige Farben" in page.text
     assert app_settings.get()["color_dark"] == app_settings.DEFAULT_COLOR_DARK  # nichts gespeichert
 
 
+def test_design_settings_requires_text_color_too(client, db):
+    token = admin_login(client)
+    r = client.post("/admin/settings/design", data={"csrf_token": token, "color_dark": "#112233",
+                                                     "color_accent": "#445566"})
+    assert r.status_code == 303
+    page = client.get("/admin/settings/design")
+    assert "Bitte gültige Farben" in page.text
+
+
 def test_design_settings_reset_restores_defaults(client, db):
     token = admin_login(client)
     client.post("/admin/settings/design", data={"csrf_token": token, "color_dark": "#112233",
-                                                 "color_accent": "#445566"})
+                                                 "color_accent": "#445566", "color_text": "#000000"})
     assert app_settings.get()["color_dark"] == "#112233"
     r = client.post("/admin/settings/design/reset", data={"csrf_token": token})
     assert r.status_code == 303
     cfg = app_settings.get()
     assert cfg["color_dark"] == app_settings.DEFAULT_COLOR_DARK
     assert cfg["color_accent"] == app_settings.DEFAULT_COLOR_ACCENT
+    assert cfg["color_text"] == app_settings.DEFAULT_COLOR_TEXT
 
 
 def test_design_settings_warns_on_low_contrast_but_still_saves(client, db):
-    """Ein heller "Primär"-Farbton wäre auf weißer Schrift im Kopfbereich kaum lesbar - Hinweis, aber kein Blocker."""
+    """Weiße Schrift auf einer hellen Akzentfarbe (z. B. Gelb) wäre kaum lesbar - Hinweis, aber kein Blocker."""
     token = admin_login(client)
-    r = client.post("/admin/settings/design", data={"csrf_token": token, "color_dark": "#eeeeee",
-                                                     "color_accent": "#0088ad"})
+    r = client.post("/admin/settings/design", data={"csrf_token": token, "color_dark": "#002f45",
+                                                     "color_accent": "#eedd00", "color_text": "#ffffff"})
     assert r.status_code == 303
     page = client.get("/admin/settings/design")
     assert "wenig Kontrast" in page.text
-    assert app_settings.get()["color_dark"] == "#eeeeee"  # trotzdem gespeichert
+    assert app_settings.get()["color_accent"] == "#eedd00"  # trotzdem gespeichert
+
+
+def test_design_settings_dark_text_fixes_low_contrast_on_light_accent(client, db):
+    """Genau der vom Benutzer gemeldete Fall: Gelbe Primär-/Akzentfarbe + schwarze statt weißer Schrift -> kein
+    Kontrast-Hinweis mehr (mit weißer Schrift aus dem vorigen Test wäre das kaum lesbar gewesen)."""
+    token = admin_login(client)
+    r = client.post("/admin/settings/design", data={"csrf_token": token, "color_dark": "#eedd00",
+                                                     "color_accent": "#eedd00", "color_text": "#000000"})
+    assert r.status_code == 303
+    page = client.get("/admin/settings/design")
+    assert "wenig Kontrast" not in page.text
 
 
 def test_contrast_ratio_matches_known_wcag_values():
