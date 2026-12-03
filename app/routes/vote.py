@@ -62,13 +62,16 @@ def index_with_code(request: Request, code: str, resume: int = 0, db: Session = 
     status = election_status(election)
     if status == "ended":
         return _entry_error(request, VoteError("Die Wahl ist beendet.", "closed"), code)
+    conflict = VoteError("Dieser Code wurde schon von jemand anderem eingescannt - bitte einen neuen Code "
+                         "verwenden.", "used")
     if c.claimed and not resume and status != "planned":
         # Zwei Geräte haben denselben, noch vom Beamer angezeigten QR-Code erwischt, bevor dieser auf den
         # nächsten Code gewechselt hat - noch bevor jemand abgestimmt hat (c.used wäre sonst schon True).
-        return _entry_error(
-            request, VoteError("Dieser Code wurde schon von jemand anderem eingescannt - bitte einen neuen Code "
-                               "verwenden.", "used"), code)
-    claim_code(db, c)
+        return _entry_error(request, conflict, code)
+    if not claim_code(db, c) and not resume and status != "planned":
+        # Derselbe Konflikt, aber erst durch die atomare UPDATE-Bedingung in claim_code() erkannt: beide
+        # Geräte haben den Code hier oben noch mit claimed=False geladen (siehe claim_code()-Docstring).
+        return _entry_error(request, conflict, code)
     if status == "planned":
         return render(request, "vote_wait.html", election=election, code=c.code)
     return _open_ballot(request, db, code)

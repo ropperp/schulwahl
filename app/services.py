@@ -284,15 +284,20 @@ def lookup_token(db: Session, raw: str | None) -> Token:
     return found
 
 
-def claim_token(db: Session, token: Token) -> None:
+def claim_token(db: Session, token: Token) -> bool:
     """Markiert den Token als 'ausgegeben' (für die Beamer-Anzeige: zeigt sofort den nächsten Code).
 
     Das ist NICHT die Stimmabgabe-Sperre (dafür ist `Token.voted`, siehe `cast_ranked_vote`) - ein Token kann
     also mehrfach erneut aufgerufen werden, solange noch nicht abgestimmt wurde (z. B. beim Warten auf den Start).
-    """
-    if not token.used:
-        db.execute(update(Token).where(Token.id == token.id, Token.used.is_(False)).values(used=True))
-        db.commit()
+
+    Gibt True zurück, wenn der Token jetzt als ausgegeben gilt (wie bei `claim_code` - siehe dort für die
+    Begründung der atomaren `rowcount`-Prüfung gegen den Konflikt zweier gleichzeitiger Scans); False nur, wenn
+    ein zweites Gerät gleichzeitig denselben, noch nicht ausgegebenen Token erwischt hat und hier zu spät kam."""
+    if token.used:
+        return True
+    result = db.execute(update(Token).where(Token.id == token.id, Token.used.is_(False)).values(used=True))
+    db.commit()
+    return result.rowcount == 1
 
 
 def token_ballot(db: Session, election: Election) -> Race:
@@ -405,12 +410,22 @@ def token_participation(db: Session, election: Election) -> dict:
 
 # ---------------------------------------------------------------- Live/Wahlbüro-Modus für Standardwahlen (Beamer)
 
-def claim_code(db: Session, code: Code) -> None:
+def claim_code(db: Session, code: Code) -> bool:
     """Markiert den Code als 'ausgegeben' (Beamer zeigt sofort den nächsten) - wie `claim_token` bei der
-    SGA-Punktewahl. KEINE Stimmsperre (dafür bleibt `Code.used`, siehe `cast_vote`)."""
-    if not code.claimed:
-        db.execute(update(Code).where(Code.id == code.id, Code.claimed.is_(False)).values(claimed=True))
-        db.commit()
+    SGA-Punktewahl. KEINE Stimmsperre (dafür bleibt `Code.used`, siehe `cast_vote`).
+
+    Gibt True zurück, wenn der Code jetzt als ausgegeben gilt - durch diesen Aufruf, oder schon vorher durch
+    denselben Aufrufer (z. B. beim Wartezimmer-`?resume=1`). False nur, wenn zwei Geräte gleichzeitig denselben,
+    noch nicht ausgegebenen Code erwischt haben: beide laden den Code dann noch mit `claimed=False`, eine reine
+    `if code.claimed`-Prüfung im Aufrufer reicht also NICHT, um den zu spät gekommenen zu erkennen - erst die
+    atomare UPDATE-Bedingung (`claimed.is_(False)`) lässt nur eines der beiden Code-Objekte durch (`rowcount == 1`);
+    das andere bekommt hier `False` zurück und muss den Konflikt selbst behandeln (siehe `routes/vote.py`
+    `index_with_code`)."""
+    if code.claimed:
+        return True
+    result = db.execute(update(Code).where(Code.id == code.id, Code.claimed.is_(False)).values(claimed=True))
+    db.commit()
+    return result.rowcount == 1
 
 
 def next_unclaimed_code(db: Session, election: Election) -> Code | None:

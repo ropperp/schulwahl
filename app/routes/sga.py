@@ -92,14 +92,20 @@ def _enter_with_token(request: Request, db: Session, raw: str, *, prefill: str =
     status = election_status(election)
     if status == "ended":
         return _error(request, VoteError("Die Wahl ist beendet.", "closed"))
+    conflict = VoteError("Dieser Code wurde schon von jemand anderem eingescannt - bitte den nächsten Code scannen.",
+                         "used")
     if tok.used and not resume and status != "planned":
-        err = VoteError("Dieser Code wurde schon von jemand anderem eingescannt - bitte den nächsten Code scannen.",
-                        "used")
         if autostart or prefill:
-            return render(request, "sga_menu.html", 400, election=election, error=err.message, code="",
+            return render(request, "sga_menu.html", 400, election=election, error=conflict.message, code="",
                           autostart=True)
-        return _error(request, err)
-    claim_token(db, tok)
+        return _error(request, conflict)
+    if not claim_token(db, tok) and not resume and status != "planned":
+        # Derselbe Konflikt, aber erst durch die atomare UPDATE-Bedingung in claim_token() erkannt: beide
+        # Geräte haben den Token hier oben noch mit used=False geladen (siehe claim_token()-Docstring).
+        if autostart or prefill:
+            return render(request, "sga_menu.html", 400, election=election, error=conflict.message, code="",
+                          autostart=True)
+        return _error(request, conflict)
     if status == "planned":
         return render(request, "sga_wait.html", election=election, part=token_participation(db, election),
                       token=tok.token)
