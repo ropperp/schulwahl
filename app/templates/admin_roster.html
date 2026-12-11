@@ -1,0 +1,42 @@
+{% extends "admin_base.html" %}
+{% block title %}Personenliste{% endblock %}
+{% block head %}<script src="/static/roster.js" defer></script>{% endblock %}
+{% block content %}
+<h1>Personenliste</h1>
+<p class="muted small">Manuelle Abhak-Liste (z. B. Lehrer/innen) - unabhängig von einer einzelnen Wahl und
+  OHNE jede Verknüpfung zur anonymen Stimmabgabe. Dient nur dazu, vor Ort von Hand zu markieren, wer schon
+  da war, damit niemand doppelt eingelassen wird.</p>
+
+<section class="card">
+  <h2>Importieren</h2>
+  <p class="muted small">JSON-Text einfügen (<code>{"people": [...]}</code>). Je Person sind <code>short</code>
+    (Kürzel, eindeutig), <code>last_name</code> und <code>first_name</code> Pflicht; optional
+    <code>title</code>, <code>degree</code>, <code>homeroom</code>, <code>eligible_day</code>,
+    <code>eligible_evening</code>. Ein erneuter Import gleicht über das Kürzel ab - bestehende Häkchen
+    bleiben erhalten, nur neue/geänderte Angaben werden übernommen.</p>
+  <form method="post" action="/admin/roster/import">
+    <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
+    <textarea name="json_text" rows="6" placeholder='{"people": [{"short": "KACM", "last_name": "Kaczanka", "first_name": "Maria", "eligible_day": true}]}' required></textarea>
+    <div class="row gap wrap">
+      <button class="btn primary" type="submit">Importieren</button>
+    </div>
+  </form>
+</section>
+
+<section class="card" id="roster-root" data-roster="{{ roster_json }}" data-csrf="{{ csrf(request) }}">
+  <div class="row between">
+    <h2>Liste ({{ people|length }})</h2>
+    <form method="post" action="/admin/roster/reset" data-confirm="Alle Häkchen zurücksetzen? (für eine neue Wahl mit derselben Liste)">
+      <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
+      <button class="btn small" type="submit">Häkchen zurücksetzen</button>
+    </form>
+  </div>
+  {% if not people %}<p class="muted">Noch keine Personen importiert.</p>{% endif %}
+  <div class="rostersearch">
+    <input type="search" id="roster-search" placeholder="Name, Vorname oder Kürzel suchen …" autocomplete="off">
+    <ul id="roster-suggestions" class="rostersuggest" hidden></ul>
+  </div>
+  <p id="roster-error" class="muted small" hidden></p>
+  <ul id="roster-list" class="rosterlist"></ul>
+</section>
+{% endblock %}

@@ -13,6 +13,7 @@ Backoffice (alles unter /admin, nur mit Anmeldung; Rollen siehe security.py):
     codes.py       Wahlcodes erzeugen, auflisten, PDF
     sga.py         SGA-Punktewahl: öffentliche Stimmabgabe per Token (Scan/Code-Eingabe) + Zugänge, Beamer,
                    Wahl-Export/-Import und Datenschutz-Erklärung (Backoffice)
+    roster.py      Personenliste (manuelle Abhak-Liste, unabhängig von einer einzelnen Wahl)
 
 common.py enthält Hilfen, die mehrere dieser Dateien brauchen.
 Neue Seite hinzufügen: siehe docs/ENTWICKLUNG.md.

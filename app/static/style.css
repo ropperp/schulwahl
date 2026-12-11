@@ -366,6 +366,22 @@ form:not(.inline):not(.row) > button.btn:not(.big) { margin-top: 1rem; }
 .beamer-corner img { width: 100%; height: auto; display: block; }
 .beamer-corner p { margin: .4rem 0 0; font-size: .8rem; }
 
+/* Personenliste (Abhak-Liste, static/roster.js): Suche mit Dropdown-Vorschlägen, dann die Liste selbst -
+   abgehakte Personen landen unten, durchgestrichen (siehe CLAUDE.md "Personenliste"). */
+.rostersearch { position: relative; margin: .6rem 0; }
+.rostersearch input[type="search"] { width: 100%; font-size: 1.1rem; padding: .6rem .8rem; }
+.rostersuggest { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 20; margin: 0; padding: 0;
+  list-style: none; background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, .25); max-height: 260px; overflow: auto; }
+.rostersuggest li { padding: .6rem .8rem; cursor: pointer; }
+.rostersuggest li.active, .rostersuggest li:hover { background: var(--bg); }
+.rosterlist { list-style: none; margin: .6rem 0 0; padding: 0; max-height: 60vh; overflow: auto; }
+.rosterlist li.rosteritem button { display: block; width: 100%; text-align: left; padding: .5rem .6rem;
+  border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--text); font: inherit; cursor: pointer; }
+.rosterlist li.rosteritem button:hover { background: var(--bg); }
+.rosterlist li.rosteritem.voted button { color: var(--muted); }
+.rosterlist li.rosteritem.voted .name { text-decoration: line-through; }
+
 /* In-Browser-Kamera-Scanner (SGA-Einstiegsseite) */
 .scan-area { max-width: 420px; margin: 0 auto; }
 .scan-area video { width: 100%; border-radius: 12px; background: #000; }

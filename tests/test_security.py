@@ -22,9 +22,9 @@ def _calls(dependant):
 
 def admin_routes():
     # FastAPI hängt eingebundene Router "lazy" ein; deshalb direkt an den Routern ablesen (Pfade enthalten das Präfix).
-    from app.routes import auth, candidates, codes, elections, settings, users
-    routes = [r for router in (m.router for m in (auth, users, settings, elections, candidates, codes)) for r in router.routes
-              if isinstance(r, APIRoute) and r.path.startswith("/admin")]
+    from app.routes import auth, candidates, codes, elections, roster, settings, users
+    routes = [r for router in (m.router for m in (auth, users, settings, elections, candidates, codes, roster))
+              for r in router.routes if isinstance(r, APIRoute) and r.path.startswith("/admin")]
     assert len(routes) >= 30, "Routen nicht gefunden - Test wäre wirkungslos"
     return routes
 

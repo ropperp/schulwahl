@@ -8,10 +8,16 @@
     {{ info("Fragt Schritt für Schritt ab: Einzelstimme oder Punktesystem (für Wahlen mit mehreren zu besetzenden "
            "Plätzen, z. B. mehrere Vertreter/innen eines Gremiums wie dem Schulgemeinschaftsausschuss), dann die "
            "Stimmabgabemethode, dann Details und Kandidat/innen.") }}
-    {% if user.role == 'admin' %}
-    <a class="btn" href="/admin/elections/export">⬇ Export</a>
-    <a class="btn" href="/admin/elections/import">⬆ Import</a>
-    {% endif %}
+    <details class="usermenu">
+      <summary class="burger" aria-label="Weitere Aktionen" title="Weitere Aktionen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v2.2H3zm0 5h18v2.2H3zm0 5h18v2.2H3z"/></svg></summary>
+      <div class="menu">
+        <a href="/admin/roster">📋 Personenliste</a>
+        {% if user.role == 'admin' %}
+        <a href="/admin/elections/export">⬇ Export</a>
+        <a href="/admin/elections/import">⬆ Import</a>
+        {% endif %}
+      </div>
+    </details>
   </div>
 </div>
 {% if not elections %}<section class="card"><p>Noch keine Wahl angelegt.</p></section>{% endif %}

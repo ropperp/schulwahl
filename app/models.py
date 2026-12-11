@@ -223,3 +223,27 @@ class Setting(Base):
 
     key: Mapped[str] = mapped_column(String(50), primary_key=True)
     value: Mapped[str] = mapped_column(String(500), default="")
+
+
+class RosterPerson(Base):
+    """Personenliste (z. B. Lehrer/innen) für die manuelle Abhak-Liste im Wahlbüro - UNABHÄNGIG von einer
+    einzelnen Wahl (dieselbe Liste gilt z. B. für eine Tages- und eine Abendwahl gleichzeitig) und OHNE jede
+    Verknüpfung zur anonymen Stimmabgabe: `voted` ist nur eine Anwesenheits-Markierung, damit die Wahlleitung
+    von Hand abhakt, wer schon da war, und niemand zweimal mit derselben Einladung erscheint - kein Ersatz für
+    die geheime Stimmabgabe per Code/Token, siehe CLAUDE.md „Personenliste“.
+    """
+
+    __tablename__ = "roster_persons"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # Kürzel: eindeutiger Schlüssel für einen erneuten Import (siehe app/roster.py) - bleibt beim Update erhalten
+    short: Mapped[str] = mapped_column(String(20), unique=True, index=True)
+    last_name: Mapped[str] = mapped_column(String(100))
+    first_name: Mapped[str] = mapped_column(String(100))
+    title: Mapped[str] = mapped_column(String(50), default="")      # Diensttitel
+    degree: Mapped[str] = mapped_column(String(50), default="")      # akademischer Grad
+    homeroom: Mapped[str] = mapped_column(String(50), default="")     # Ordinariat
+    eligible_day: Mapped[bool] = mapped_column(Boolean, default=False)
+    eligible_evening: Mapped[bool] = mapped_column(Boolean, default=False)
+    voted: Mapped[bool] = mapped_column(Boolean, default=False)
+    voted_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
