@@ -390,6 +390,8 @@ form:not(.inline):not(.row) > button.btn:not(.big) { margin-top: 1rem; }
   background: var(--head); color: var(--head-text); padding: .7rem 1.2rem; border-radius: 999px;
   box-shadow: var(--shadow); opacity: 0; transition: opacity .25s, transform .25s; pointer-events: none; }
 .rostertoast.show { opacity: 1; transform: translate(-50%, 0); }
+.rostertoast .toastundo { background: none; border: 0; padding: 0; margin-left: .4rem; color: var(--head-text);
+  text-decoration: underline; cursor: pointer; font: inherit; pointer-events: auto; }
 details.card > summary.cardsummary { cursor: pointer; list-style: none; font-family: var(--font-bold); font-size: 1.3rem; }
 details.card > summary.cardsummary::-webkit-details-marker { display: none; }
 details.card > summary.cardsummary::before { content: "▸ "; }
