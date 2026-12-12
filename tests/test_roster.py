@@ -168,6 +168,34 @@ def test_roster_page_shows_the_json_prompt_helper_and_delete_button(client, db):
     assert "/admin/roster/delete-all" in r.text
 
 
+def test_roster_page_has_a_copy_button_pointing_at_the_prompt_textarea(client, db):
+    admin_login(client)
+    r = client.get("/admin/roster")
+    assert 'id="roster-prompt"' in r.text
+    assert 'data-copy-target="#roster-prompt"' in r.text
+    assert 'class="btn primary copybtn"' in r.text
+
+
+def test_roster_page_has_a_count_heading_for_the_client_side_tally(client, db):
+    admin_login(client)
+    r = client.get("/admin/roster")
+    assert 'id="roster-count"' in r.text
+
+
+def test_toggling_the_same_person_twice_flips_back_to_the_original_state(client, db):
+    """Grundlage des 'Rückgängig'-Links in der Erfolgsmeldung (static/roster.js): ein zweiter Toggle
+    derselben Person macht den ersten einfach wieder rückgängig - kein eigener Verlauf im Backend nötig."""
+    token = admin_login(client)
+    _import(client, token, [{"short": "ABC", "last_name": "Bauer", "first_name": "Anna"}])
+    person = db.scalar(select(RosterPerson).where(RosterPerson.short == "ABC"))
+
+    r1 = client.post(f"/admin/roster/{person.id}/toggle", data={"csrf_token": token})
+    assert r1.json() == {"id": person.id, "voted": True}
+
+    r2 = client.post(f"/admin/roster/{person.id}/toggle", data={"csrf_token": token})
+    assert r2.json() == {"id": person.id, "voted": False}
+
+
 def test_roster_entry_point_is_on_the_elections_overview_menu(client, db):
     admin_login(client)
     r = client.get("/admin")

@@ -1,5 +1,6 @@
 // Personenliste: Suche (Name/Kürzel) mit Dropdown-Vorschlägen und Haken umschalten - alles per fetch(),
-// ohne Seitenneuladen (siehe app/roster.py, CLAUDE.md "Personenliste").
+// ohne Seitenneuladen (siehe app/roster.py, CLAUDE.md "Personenliste"). Die Erfolgsmeldung nach dem
+// Umschalten (showToast) trägt einen "Rückgängig"-Link, der denselben Toggle einfach noch einmal auslöst.
 (function () {
   "use strict";
   var root = document.getElementById("roster-root");
@@ -15,6 +16,7 @@
   var suggestions = document.getElementById("roster-suggestions");
   var list = document.getElementById("roster-list");
   var errorEl = document.getElementById("roster-error");
+  var countEl = document.getElementById("roster-count");
   var toastEl = document.getElementById("roster-toast");
   var toastTimer = null;
   var activeIndex = -1;
@@ -41,12 +43,30 @@
     }
   }
 
-  function showToast(msg) {
+  function showToast(msg, undoId) {
     if (!toastEl) return;
-    toastEl.textContent = msg;
+    toastEl.innerHTML = "";
+    var span = document.createElement("span");
+    span.textContent = msg;
+    toastEl.appendChild(span);
+    if (undoId != null) {
+      var undoBtn = document.createElement("button");
+      undoBtn.type = "button";
+      undoBtn.className = "toastundo";
+      undoBtn.textContent = "Rückgängig";
+      undoBtn.addEventListener("click", function () { toggle(undoId); });
+      toastEl.appendChild(document.createTextNode(" "));
+      toastEl.appendChild(undoBtn);
+    }
     toastEl.classList.add("show");
     if (toastTimer) window.clearTimeout(toastTimer);
-    toastTimer = window.setTimeout(function () { toastEl.classList.remove("show"); }, 2200);
+    toastTimer = window.setTimeout(function () { toastEl.classList.remove("show"); }, 4000);
+  }
+
+  function updateCount() {
+    if (!countEl) return;
+    var votedCount = people.filter(function (p) { return p.voted; }).length;
+    countEl.textContent = "Liste (" + votedCount + "/" + people.length + " abgehakt)";
   }
 
   function sortedPeople() {
@@ -59,6 +79,7 @@
   }
 
   function renderList() {
+    updateCount();
     list.innerHTML = "";
     sortedPeople().forEach(function (p) {
       var li = document.createElement("li");
@@ -93,7 +114,7 @@
       if (p) p.voted = data.voted;
       showError("");
       renderList();
-      if (p) showToast(label(p) + (p.voted ? " wurde abgehakt." : " wurde wieder aufgehakt."));
+      if (p) showToast(label(p) + (p.voted ? " wurde abgehakt." : " wurde wieder aufgehakt."), p.id);
     }).catch(function () {
       showError("Haken konnte nicht gespeichert werden - bitte Seite neu laden und erneut versuchen.");
     });

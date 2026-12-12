@@ -12,7 +12,11 @@
   <p class="muted small">Wer statt einer fertigen Tabelle nur ein Foto einer Namensliste hat, kann es von einem
     KI-Chat (z. B. Claude, ChatGPT) in das richtige JSON-Format umwandeln lassen: Foto dort hochladen und
     folgenden Text dazuschreiben. Das Ergebnis dann unten bei „Importieren“ einfügen.</p>
-  <textarea readonly rows="10" class="selectall">Wandle die Personen auf diesem Foto in folgendes JSON-Format um und gib NUR das JSON aus, ohne Erklärung:
+  <div class="row gap wrap">
+    <button type="button" class="btn primary copybtn" data-copy-target="#roster-prompt">📋 Text kopieren</button>
+    <span class="muted small">kopiert den ganzen Text unten in die Zwischenablage</span>
+  </div>
+  <textarea id="roster-prompt" readonly rows="10" class="selectall">Wandle die Personen auf diesem Foto in folgendes JSON-Format um und gib NUR das JSON aus, ohne Erklärung:
 
 {"people": [{"short": "KACM", "last_name": "Kaczanka", "first_name": "Maria", "title": "", "degree": "", "homeroom": "", "eligible_day": true, "eligible_evening": false}]}
 
@@ -43,7 +47,7 @@ Pro Person:
 
 <section class="card" id="roster-root" data-roster="{{ roster_json }}" data-csrf="{{ csrf(request) }}">
   <div class="row between">
-    <h2>Liste ({{ people|length }})</h2>
+    <h2 id="roster-count">Liste ({{ people|length }})</h2>
     <div class="row gap wrap">
       <form method="post" action="/admin/roster/reset" data-confirm="Alle Häkchen zurücksetzen? (für eine neue Wahl mit derselben Liste)">
         <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
