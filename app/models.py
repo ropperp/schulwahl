@@ -124,6 +124,10 @@ class Code(Base):
     # Nur bei Election.token_mode in ("live", "desk"): Beamer-Anzeige (welcher Code als Nächstes gezeigt wird),
     # KEINE Stimmsperre (das bleibt `used`, wie beim Kuvert-Modus) - wie Token.used bei der SGA-Punktewahl.
     claimed: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # Zeitpunkt des Scans (NICHT der Stimmabgabe, siehe `votes`/`pending_ballots` - bleibt wahlgeheimnis-neutral):
+    # nur dafür, einen "ausgegebenen", aber nie abgestimmten Code nach `claim_timeout_minutes` automatisch wieder
+    # freizugeben (`services.release_stale_claims`) - sonst blockieren versehentliche Mehrfach-Scans Zugänge dauerhaft.
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
 
     department: Mapped[Department] = relationship()
 
@@ -171,6 +175,9 @@ class Token(Base):
     token: Mapped[str] = mapped_column(String(40), unique=True, index=True)
     # "ausgegeben" (gescannt/aufgerufen) - steuert nur die Beamer-Anzeige (nächster Code), KEINE Stimmsperre
     used: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Zeitpunkt des Scans (NICHT der Stimmabgabe - siehe `Code.claimed_at`, dieselbe Begründung): nur für die
+    # automatische Freigabe nach `claim_timeout_minutes` (`services.release_stale_claims`).
+    used_at: Mapped[datetime | None] = mapped_column(DateTime, default=None)
     # Endgültige Sperre gegen eine zweite Stimmabgabe (siehe cast_ranked_vote)
     voted: Mapped[bool] = mapped_column(Boolean, default=False)
     batch: Mapped[str] = mapped_column(String(32), default="", index=True)

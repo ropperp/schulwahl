@@ -15,6 +15,8 @@
   var suggestions = document.getElementById("roster-suggestions");
   var list = document.getElementById("roster-list");
   var errorEl = document.getElementById("roster-error");
+  var toastEl = document.getElementById("roster-toast");
+  var toastTimer = null;
   var activeIndex = -1;
   var currentMatches = [];
 
@@ -25,18 +27,26 @@
   function appendBadges(container, p) {
     if (p.eligible_day) {
       var tag1 = document.createElement("span");
-      tag1.className = "tag";
+      tag1.className = "tag tag-day";
       tag1.textContent = "Tag";
       container.appendChild(document.createTextNode(" "));
       container.appendChild(tag1);
     }
     if (p.eligible_evening) {
       var tag2 = document.createElement("span");
-      tag2.className = "tag";
+      tag2.className = "tag tag-evening";
       tag2.textContent = "Abend";
       container.appendChild(document.createTextNode(" "));
       container.appendChild(tag2);
     }
+  }
+
+  function showToast(msg) {
+    if (!toastEl) return;
+    toastEl.textContent = msg;
+    toastEl.classList.add("show");
+    if (toastTimer) window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(function () { toastEl.classList.remove("show"); }, 2200);
   }
 
   function sortedPeople() {
@@ -83,6 +93,7 @@
       if (p) p.voted = data.voted;
       showError("");
       renderList();
+      if (p) showToast(label(p) + (p.voted ? " wurde abgehakt." : " wurde wieder aufgehakt."));
     }).catch(function () {
       showError("Haken konnte nicht gespeichert werden - bitte Seite neu laden und erneut versuchen.");
     });
@@ -110,7 +121,10 @@
     currentMatches.forEach(function (p, i) {
       var li = document.createElement("li");
       li.className = i === activeIndex ? "active" : "";
-      li.textContent = label(p) + (p.voted ? " ✓" : "");
+      var nameEl = document.createElement("span");
+      nameEl.textContent = label(p) + (p.voted ? " ✓" : "");
+      li.appendChild(nameEl);
+      appendBadges(li, p);
       li.addEventListener("mousedown", function (ev) {
         ev.preventDefault();
         select(p);

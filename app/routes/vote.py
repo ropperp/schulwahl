@@ -1,12 +1,13 @@
 """Seiten für Schüler: Code eingeben, wählen, prüfen, abschicken."""
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import Election
 from ..security import client_ip, code_limiter, public_form
-from ..services import VoteError, ballot_for, cast_vote, claim_code, election_status, lookup_code, parse_choices
+from ..services import (VoteError, ballot_for, cast_vote, claim_code, election_status, lookup_code, lookup_token,
+                        parse_choices, release_stale_claims)
 from ..web import render
 
 router = APIRouter()
@@ -38,8 +39,12 @@ def index(request: Request):
 @router.get("/c/{code}")
 def index_with_code(request: Request, code: str, resume: int = 0, db: Session = Depends(get_db)):
     """Ziel des QR-Links: bei Kuvert-Codes füllt er nur das Feld aus, verbraucht nichts (unverändert). Im
-    Live-/Wahlbüro-Modus (`Election.token_mode`) scannt er sofort ein (Beamer zeigt den nächsten Code) und
-    zeigt Wartezimmer oder Stimmzettel - wie beim Token-Link der SGA-Punktewahl (`/t/{token}`).
+    Live-/Wahlbüro-Modus (`Election.token_mode`) zeigt er Wartezimmer oder Stimmzettel - wie beim Token-Link
+    der SGA-Punktewahl (`/t/{token}`). Verbraucht (`claimed`, Beamer-Fortschritt) wird der Code dabei bewusst
+    NICHT: das übernimmt erst `/vote/ack` (siehe dort) - ein reines GET auf diese Adresse ist nicht zuverlässig
+    von einer stillen Link-Vorschau eines QR-Scanners zu unterscheiden (Bugreport: Lehrkräfte wurden beim
+    ECHTEN Öffnen mit "schon verwendet" abgewiesen, weil die Scanner-App die Adresse vorher schon unsichtbar
+    abgerufen hatte). `claim_code()` braucht dafür nicht mehr aufgerufen zu werden.
 
     `?resume=1` kennzeichnet die automatische Weiterleitung aus dem Wartezimmer (`static/vote_wait.js`), NICHT
     einen echten Scan - siehe `claimed`-Prüfung unten (analog zu `routes/sga.py` `_enter_with_token`).
@@ -62,19 +67,42 @@ def index_with_code(request: Request, code: str, resume: int = 0, db: Session = 
     status = election_status(election)
     if status == "ended":
         return _entry_error(request, VoteError("Die Wahl ist beendet.", "closed"), code)
+    release_stale_claims(db, election)
+    db.refresh(c)
     conflict = VoteError("Dieser Code wurde schon von jemand anderem eingescannt - bitte einen neuen Code "
                          "verwenden.", "used")
     if c.claimed and not resume and status != "planned":
-        # Zwei Geräte haben denselben, noch vom Beamer angezeigten QR-Code erwischt, bevor dieser auf den
-        # nächsten Code gewechselt hat - noch bevor jemand abgestimmt hat (c.used wäre sonst schon True).
-        return _entry_error(request, conflict, code)
-    if not claim_code(db, c) and not resume and status != "planned":
-        # Derselbe Konflikt, aber erst durch die atomare UPDATE-Bedingung in claim_code() erkannt: beide
-        # Geräte haben den Code hier oben noch mit claimed=False geladen (siehe claim_code()-Docstring).
+        # Jemand anderes hat diesen Code schon fertig geladen (siehe /vote/ack) - echter Konflikt, nicht nur
+        # eine Vorschau (die ruft /vote/ack nie auf, siehe dort).
         return _entry_error(request, conflict, code)
     if status == "planned":
         return render(request, "vote_wait.html", election=election, code=c.code)
     return _open_ballot(request, db, code)
+
+
+@router.post("/vote/ack")
+async def ack(request: Request, db: Session = Depends(get_db)):
+    """Markiert einen Code als 'ausgegeben' (Beamer-Fortschritt), aufgerufen vom JavaScript der Wartezimmer-
+    bzw. Stimmzettel-Seite SOFORT beim Laden (`static/ack.js`) - also erst, wenn die Seite im Browser
+    tatsächlich fertig gerendert ist ("in der Wahl zum Anklicken"), nicht schon beim bloßen GET auf `/c/{code}`.
+
+    Bewusst "fire-and-forget" aus Sicht des Aufrufers: schlägt dieser Aufruf fehl (weil ein zweites Gerät
+    gleichzeitig denselben Code erwischt hat, oder weil JavaScript aus irgendeinem Grund gar nicht gelaufen
+    ist), bleibt die Stimmabgabe trotzdem sicher - die eigentliche, nicht umgehbare Sperre ist die atomare
+    Prüfung in `cast_vote()` beim tatsächlichen Abschicken (siehe CLAUDE.md „Wahlgeheimnis“). Ein JSON-Fehler
+    hier führt zu keiner Fehlerseite; die Schüler/innen-Seite macht im Zweifel einfach normal weiter."""
+    form = await request.form()
+    try:
+        c = lookup_code(db, form.get("code"))
+    except VoteError:
+        return JSONResponse({"ok": False}, status_code=400, headers={"Cache-Control": "no-store"})
+    election = db.get(Election, c.election_id)
+    if election.token_mode not in ("live", "desk") or c.used or election_status(election) == "ended":
+        return JSONResponse({"ok": False}, status_code=400, headers={"Cache-Control": "no-store"})
+    release_stale_claims(db, election)
+    db.refresh(c)
+    ok = claim_code(db, c)
+    return JSONResponse({"ok": ok}, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/vote/wait-status")
@@ -94,13 +122,24 @@ def wait_status(request: Request, code: str = "", db: Session = Depends(get_db))
 
 
 def _open_ballot(request, db, raw_code, prefill=None, error=None):
-    """Prüft Code und Wahlstatus und zeigt den Stimmzettel (Kandidaten in zufälliger Reihenfolge)."""
+    """Prüft Code und Wahlstatus und zeigt den Stimmzettel (Kandidaten in zufälliger Reihenfolge).
+
+    Ist die Eingabe kein normaler Code, aber ein gültiger SGA-Zugangs-Token, leitet sie zur passenden
+    Punktewahl weiter (`/t/{token}`, übernimmt von dort an die unveränderte Logik aus `routes/sga.py`) - damit
+    man auf der Startseite nicht mehr zwischen einem Schulsprecher-Code und einem Lehrer-Zugang unterscheiden
+    muss (beide Tabellen sind unabhängig voneinander eindeutig, siehe CLAUDE.md/`services.py`)."""
     blocked = _check_rate(request)
     if blocked:
         return blocked
     try:
         code = lookup_code(db, raw_code)
     except VoteError as err:
+        if err.kind == "notfound":
+            try:
+                tok = lookup_token(db, raw_code)
+                return RedirectResponse(f"/t/{tok.token}", status_code=303)
+            except VoteError:
+                pass
         code_limiter.fail(client_ip(request))
         return _entry_error(request, err, raw_code or "")
     try:

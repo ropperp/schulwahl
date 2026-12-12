@@ -11,6 +11,10 @@ document.addEventListener("input", function (ev) {
     try { ev.target.setSelectionRange(pos, pos); } catch (e) {}
   }
 });
+// Readonly-Textfelder zum Copy-Paste (z. B. der KI-Prompt bei der Personenliste): Klick markiert alles
+document.addEventListener("click", function (ev) {
+  if (ev.target.classList && ev.target.classList.contains("selectall")) ev.target.select();
+});
 // Benutzer-Menü schließen bei Klick daneben oder Escape
 document.addEventListener("click", function (ev) {
   document.querySelectorAll("details.usermenu[open]").forEach(function (d) { if (!d.contains(ev.target)) d.removeAttribute("open"); });

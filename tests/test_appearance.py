@@ -6,6 +6,24 @@ from app import settings as app_settings
 from tests.conftest import admin_login
 
 
+def test_claim_timeout_minutes_can_be_saved_and_defaults_to_ten(client, db):
+    assert app_settings.get()["claim_timeout_minutes"] == 10
+    token = admin_login(client)
+    r = client.post("/admin/settings", data={"csrf_token": token, "school_name": "S", "claim_timeout_minutes": "5"})
+    assert r.status_code == 303
+    assert app_settings.get()["claim_timeout_minutes"] == 5
+
+
+def test_claim_timeout_minutes_rejects_out_of_range_values(client, db):
+    token = admin_login(client)
+    r = client.post("/admin/settings",
+                    data={"csrf_token": token, "school_name": "S", "claim_timeout_minutes": "200"})
+    assert r.status_code == 303
+    page = client.get("/admin/settings")
+    assert "zwischen 0 und 180 Minuten" in page.text
+    assert app_settings.get()["claim_timeout_minutes"] == 10  # nichts gespeichert
+
+
 def test_theme_css_reflects_saved_colors(client, db):
     token = admin_login(client)
     r = client.post("/admin/settings/design", data={"csrf_token": token, "color_dark": "#112233",

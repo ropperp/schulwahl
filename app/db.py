@@ -63,6 +63,8 @@ _NEW_COLUMNS = [
     ("elections", "show_class", "BOOLEAN NOT NULL DEFAULT TRUE"),
     ("departments", "is_general", "BOOLEAN NOT NULL DEFAULT FALSE"),
     ("codes", "claimed", "BOOLEAN NOT NULL DEFAULT FALSE"),
+    ("codes", "claimed_at", "TIMESTAMP"),
+    ("tokens", "used_at", "TIMESTAMP"),
 ]
 
 

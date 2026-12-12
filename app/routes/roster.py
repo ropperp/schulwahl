@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import RosterPerson
-from ..roster import RosterImportError, import_roster, parse_roster_json, reset_all_voted, toggle_voted
+from ..roster import RosterImportError, delete_all_roster, import_roster, parse_roster_json, reset_all_voted, toggle_voted
 from ..security import audit, require_staff, staff_form
 from ..web import flash, render
 from .common import go, not_found
@@ -64,4 +64,15 @@ def roster_reset(request: Request, form=Depends(staff_form), db: Session = Depen
     audit(db, request, "roster_reset", f"{n} Haken zurückgesetzt")
     db.commit()
     flash(request, f"{n} Haken zurückgesetzt.")
+    return go("/admin/roster")
+
+
+@router.post("/roster/delete-all")
+def roster_delete_all(request: Request, form=Depends(staff_form), db: Session = Depends(get_db)):
+    """Löscht die GESAMTE Personenliste (nicht nur die Haken) - für einen anderen Anlass mit einer ganz
+    anderen Personengruppe, bei dem die bisherige Liste nicht mehr passt."""
+    n = delete_all_roster(db)
+    audit(db, request, "roster_deleted", f"{n} Personen gelöscht")
+    db.commit()
+    flash(request, f"Personenliste gelöscht ({n} Personen).")
     return go("/admin/roster")

@@ -368,12 +368,12 @@ form:not(.inline):not(.row) > button.btn:not(.big) { margin-top: 1rem; }
 
 /* Personenliste (Abhak-Liste, static/roster.js): Suche mit Dropdown-Vorschlägen, dann die Liste selbst -
    abgehakte Personen landen unten, durchgestrichen (siehe CLAUDE.md "Personenliste"). */
-.rostersearch { position: relative; margin: .6rem 0; }
-.rostersearch input[type="search"] { width: 100%; font-size: 1.1rem; padding: .6rem .8rem; }
+.rostersearch { position: relative; margin: .6rem auto 1rem; max-width: 560px; }
+.rostersearch input[type="search"] { width: 100%; font-size: 1.3rem; padding: .9rem 1.1rem; text-align: center; }
 .rostersuggest { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 20; margin: 0; padding: 0;
   list-style: none; background: var(--card); border: 1px solid var(--line); border-radius: 10px;
   box-shadow: 0 12px 30px rgba(0, 0, 0, .25); max-height: 260px; overflow: auto; }
-.rostersuggest li { padding: .6rem .8rem; cursor: pointer; }
+.rostersuggest li { padding: .6rem .8rem; cursor: pointer; display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
 .rostersuggest li.active, .rostersuggest li:hover { background: var(--bg); }
 .rosterlist { list-style: none; margin: .6rem 0 0; padding: 0; max-height: 60vh; overflow: auto; }
 .rosterlist li.rosteritem button { display: block; width: 100%; text-align: left; padding: .5rem .6rem;
@@ -381,6 +381,19 @@ form:not(.inline):not(.row) > button.btn:not(.big) { margin-top: 1rem; }
 .rosterlist li.rosteritem button:hover { background: var(--bg); }
 .rosterlist li.rosteritem.voted button { color: var(--muted); }
 .rosterlist li.rosteritem.voted .name { text-decoration: line-through; }
+/* Tag/Abend-Kennzeichnung farblich unterschieden (nur diese zwei Badges, nicht die übrigen .tag-Stellen) */
+.tag-day { background: #0088ad !important; color: #fff !important; border-color: transparent !important; }
+.tag-evening { background: #d2232a !important; color: #fff !important; border-color: transparent !important; }
+/* Kurze Erfolgsmeldung nach dem Umschalten eines Hakens (reines CSS-Fade-in, kein JavaScript-Timing-Trick -
+   static/roster.js hängt/entfernt die Klasse "show", der Übergang läuft von selbst ab) */
+.rostertoast { position: fixed; left: 50%; bottom: 1.2rem; transform: translate(-50%, 10px); z-index: 50;
+  background: var(--head); color: var(--head-text); padding: .7rem 1.2rem; border-radius: 999px;
+  box-shadow: var(--shadow); opacity: 0; transition: opacity .25s, transform .25s; pointer-events: none; }
+.rostertoast.show { opacity: 1; transform: translate(-50%, 0); }
+details.card > summary.cardsummary { cursor: pointer; list-style: none; font-family: var(--font-bold); font-size: 1.3rem; }
+details.card > summary.cardsummary::-webkit-details-marker { display: none; }
+details.card > summary.cardsummary::before { content: "▸ "; }
+details[open].card > summary.cardsummary::before { content: "▾ "; }
 
 /* In-Browser-Kamera-Scanner (SGA-Einstiegsseite) */
 .scan-area { max-width: 420px; margin: 0 auto; }

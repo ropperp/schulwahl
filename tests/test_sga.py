@@ -54,11 +54,52 @@ def test_decide_points_marks_ties_without_resolving():
 
 # ---------------------------------------------------------------- Stimmzettel über den Token-Zugang
 
-def test_token_entry_shows_ballot_and_claims_the_token(client, db, sga_election):
+def test_token_entry_shows_ballot_but_only_claims_the_token_once_the_page_acks(client, db, sga_election):
+    """Das GET allein darf den Token NICHT verbrauchen (siehe `/sga/ack`-Begründung in `routes/sga.py`) - erst
+    die vom JavaScript der geladenen Seite gefeuerte Bestätigung (hier von Hand nachgebildet) markiert ihn als
+    ausgegeben. Eine reine Link-Vorschau (GET ohne Ack) darf also niemanden mehr fälschlich aussperren."""
     tok = make_tokens(db, sga_election, 1)[0]
     r = client.get(f"/t/{tok}")
     assert r.status_code == 200 and "SGA-Punktewahl" in r.text
+    assert db.scalar(select(Token).where(Token.token == tok)).used is False
+
+    r = client.post("/sga/ack", data={"token": tok})
+    assert r.status_code == 200 and r.json() == {"ok": True}
     assert db.scalar(select(Token).where(Token.token == tok)).used is True
+
+
+def test_a_preview_fetch_without_ack_does_not_block_a_later_real_open(client, db, sga_election):
+    """Regression (echter Bugreport): eine QR-Scanner-App lädt den Link im Hintergrund vor (Link-Vorschau),
+    ohne JavaScript auszuführen - ruft also `/sga/ack` nie auf. Das reine GET darf den Token deshalb nicht
+    verbrauchen; die tatsächliche Person muss ihn danach noch ganz normal öffnen können."""
+    tok = make_tokens(db, sga_election, 1)[0]
+    preview = client.get(f"/t/{tok}")  # die stille Vorschau der Scanner-App
+    assert preview.status_code == 200
+
+    real = client.get(f"/t/{tok}")  # das tatsächliche Öffnen durch die Person
+    assert real.status_code == 200 and "SGA-Punktewahl" in real.text
+
+
+def test_ack_rejects_an_unknown_token(client):
+    r = client.post("/sga/ack", data={"token": "ZZZZZZ"})
+    assert r.status_code == 400 and r.json() == {"ok": False}
+
+
+def test_a_stale_token_claim_is_automatically_released_after_the_timeout(client, db, sga_election):
+    """Dasselbe wie bei Codes (siehe test_live_standard.py): ein eingescannter, aber nie abgestimmter Token
+    gibt sich nach `claim_timeout_minutes` (Vorgabe 10) automatisch wieder frei."""
+    tok = make_tokens(db, sga_election, 1)[0]
+    client.get(f"/t/{tok}")
+    client.post("/sga/ack", data={"token": tok})
+    t = db.scalar(select(Token).where(Token.token == tok))
+    assert t.used is True
+    t.used_at = utcnow() - timedelta(minutes=11)
+    db.commit()
+
+    r = client.get(f"/t/{tok}")
+    assert r.status_code == 200 and "SGA-Punktewahl" in r.text
+    db.expire_all()
+    assert db.scalar(select(Token).where(Token.token == tok)).used is False
 
 
 def test_candidates_are_shown_alphabetically(client, db, sga_election):
@@ -130,11 +171,13 @@ def test_scanning_an_unknown_token_also_reopens_the_scanner(client, db, sga_elec
 
 def test_second_scan_of_the_same_not_yet_voted_token_is_rejected_immediately(client, db, sga_election):
     """Zwei Geräte erwischen denselben, noch vom Beamer angezeigten QR-Code, bevor dieser auf den nächsten Code
-    wechselt - keines von beiden hat schon abgestimmt. Der zweite Scan muss das SOFORT erkennen (bevor die
+    wechselt - keines von beiden hat schon abgestimmt. Gerät 1 muss dafür schon so weit gekommen sein, dass
+    seine Seite den Ack gefeuert hat (siehe `/sga/ack`); der zweite Scan muss das SOFORT erkennen (bevor die
     Kandidat/innen überhaupt angezeigt werden), nicht erst beim Abschicken."""
     tok = make_tokens(db, sga_election, 1)[0]
     r1 = client.get(f"/t/{tok}")  # Gerät 1 scannt
     assert r1.status_code == 200 and "SGA-Punktewahl" in r1.text
+    client.post("/sga/ack", data={"token": tok})
 
     r2 = client.get(f"/t/{tok}")  # Gerät 2 scannt denselben Code kurz danach - noch bevor jemand abgestimmt hat
     assert r2.status_code == 400
@@ -148,6 +191,7 @@ def test_resume_bypasses_the_already_scanned_check(client, db, sga_election):
     darf trotz schon gesetztem `used` weiter zum Stimmzettel."""
     tok = make_tokens(db, sga_election, 1)[0]
     client.get(f"/t/{tok}")
+    client.post("/sga/ack", data={"token": tok})
     r = client.get(f"/t/{tok}?resume=1")
     assert r.status_code == 200 and "SGA-Punktewahl" in r.text
 
@@ -249,12 +293,15 @@ def test_sga_menu_unknown_election_is_404(client):
     assert r.status_code == 404
 
 
-def test_manual_code_entry_is_typo_tolerant_and_claims_the_token(client, db, sga_election):
-    """Groß-/Kleinschreibung und Leerzeichen dürfen beim Abtippen keine Rolle spielen."""
+def test_manual_code_entry_is_typo_tolerant_and_claims_the_token_after_ack(client, db, sga_election):
+    """Groß-/Kleinschreibung und Leerzeichen dürfen beim Abtippen keine Rolle spielen. Verbraucht (claimed)
+    wird der Token wie beim Scan-Link auch hier erst durch `/sga/ack`, nicht schon durch die Eingabe selbst."""
     tok = make_tokens(db, sga_election, 1)[0]
     spaced = f"{tok[:3]} {tok[3:]}".lower()
     r = client.post("/sga/enter", data={"code": spaced})
     assert r.status_code == 200 and "SGA-Punktewahl" in r.text
+    assert db.scalar(select(Token).where(Token.token == tok)).used is False
+    client.post("/sga/ack", data={"token": tok})
     assert db.scalar(select(Token).where(Token.token == tok)).used is True
 
 
@@ -277,7 +324,8 @@ def test_beamer_list_mode_shows_only_unclaimed_codes(client, db):
     race.candidates = [Candidate(name=n) for n in ["X", "Y"]]
     db.commit()
     codes = make_tokens(db, e, 3)
-    client.get(f"/t/{codes[0]}")  # einer wird "ausgegeben"
+    client.get(f"/t/{codes[0]}")
+    client.post("/sga/ack", data={"token": codes[0]})  # einer wird "ausgegeben"
 
     admin_login(client)
     r = client.get(f"/admin/elections/{e.id}/beamer?list_mode=1")
@@ -301,7 +349,7 @@ def test_latecomer_can_still_use_a_new_token_while_election_is_running(client, d
     db.commit()
     cand_ids = [c.id for c in race.candidates]
     first = make_tokens(db, e, 1)[0]
-    client.get(f"/t/{first}")  # ausgegeben
+    client.get(f"/t/{first}")
 
     admin_login(client)
     client.post(f"/admin/elections/{e.id}/start-now", data={"csrf_token": csrf(client)})
@@ -342,7 +390,9 @@ def test_live_mode_waits_until_started_then_opens_ballot(client, db):
 
     r = client.get(f"/t/{tok}")
     assert r.status_code == 200 and "Bitte warten" in r.text
-    assert db.scalar(select(Token).where(Token.token == tok)).used is True  # Beamer-Fortschritt zählt es schon
+    assert db.scalar(select(Token).where(Token.token == tok)).used is False  # erst nach /sga/ack
+    client.post("/sga/ack", data={"token": tok})
+    assert db.scalar(select(Token).where(Token.token == tok)).used is True  # jetzt zählt der Beamer-Fortschritt
 
     e.start_at = utcnow()
     db.commit()
@@ -367,7 +417,8 @@ def test_wait_status_reports_planned_then_running(client, db):
     race.candidates = [Candidate(name=n) for n in ["X", "Y"]]
     db.commit()
     tok = make_tokens(db, e, 2)[0]
-    client.get(f"/t/{tok}")  # ausgegeben, zählt in "scanned"
+    client.get(f"/t/{tok}")
+    client.post("/sga/ack", data={"token": tok})  # ausgegeben, zählt in "scanned"
 
     r = client.get(f"/sga/wait-status?token={tok}")
     assert r.status_code == 200
@@ -423,6 +474,7 @@ def test_beamer_status_json_reflects_next_token_and_counts(client, db):
     db.commit()
     codes = make_tokens(db, e, 2)
     client.get(f"/t/{codes[0]}")
+    client.post("/sga/ack", data={"token": codes[0]})
 
     admin_login(client)
     r = client.get(f"/admin/elections/{e.id}/beamer-status.json")
@@ -694,8 +746,10 @@ def test_desk_mode_beamer_shows_scanned_and_voted_counts_while_running(client, d
     race.candidates = [Candidate(name=n) for n in ["X", "Y"]]
     db.commit()
     codes = make_tokens(db, e, 3)
-    client.get(f"/t/{codes[0]}")  # ausgegeben, aber noch nicht abgestimmt
+    client.get(f"/t/{codes[0]}")
+    client.post("/sga/ack", data={"token": codes[0]})  # ausgegeben, aber noch nicht abgestimmt
     client.get(f"/t/{codes[1]}")
+    client.post("/sga/ack", data={"token": codes[1]})
     cand_ids = [c.id for c in race.candidates]
     client.post("/sga/vote/submit", data={"token": codes[1], f"points_{cand_ids[0]}": "6", f"points_{cand_ids[1]}": "5"})
 
