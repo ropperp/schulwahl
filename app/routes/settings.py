@@ -38,6 +38,13 @@ def settings_save(request: Request, form=Depends(admin_form), db: Session = Depe
     if problem:
         flash(request, problem, "error")
         return go("/admin/settings")
+    try:
+        timeout = int(str(form.get("claim_timeout_minutes", app_settings.DEFAULT_CLAIM_TIMEOUT_MINUTES)))
+    except ValueError:
+        timeout = -1
+    if not 0 <= timeout <= 180:
+        flash(request, "Die Zeitspanne zur automatischen Freigabe muss zwischen 0 und 180 Minuten liegen.", "error")
+        return go("/admin/settings")
     logo = None
     try:
         raw = images.read_upload(form.get("logo"))
@@ -46,7 +53,8 @@ def settings_save(request: Request, form=Depends(admin_form), db: Session = Depe
         flash(request, str(err), "error")
         return go("/admin/settings")
     changed_url = url is not None and url != app_settings.get()["public_url"]
-    app_settings.save(db, name, logo, remove_logo=bool(form.get("remove_logo")), public_url=url)
+    app_settings.save(db, name, logo, remove_logo=bool(form.get("remove_logo")), public_url=url,
+                      claim_timeout_minutes=timeout)
     audit(db, request, "settings_changed", f"QR-Adresse: {url}" if changed_url else "")
     db.commit()
     flash(request, "Einstellungen gespeichert." + (

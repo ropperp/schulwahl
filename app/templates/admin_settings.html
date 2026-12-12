@@ -25,6 +25,13 @@
     <p class="muted small">JPG, PNG oder WebP, max. 5 MB. Wird automatisch verkleinert. PNG mit transparentem Hintergrund sieht am besten aus. Das Logo erscheint oben auf allen Seiten.</p>
     {% if cfg.logo_id %}<label class="check"><input type="checkbox" name="remove_logo" value="1"> Logo entfernen</label>{% endif %}
 
+    <label for="claim_timeout_minutes">Automatische Freigabe nach (Minuten)</label>
+    <input id="claim_timeout_minutes" name="claim_timeout_minutes" type="number" min="0" max="180"
+           value="{{ cfg.claim_timeout_minutes }}">
+    <p class="muted small">Gilt nur im Live-/Wahlbüro-Modus (Beamer): Ein Code/Zugang, der eingescannt, aber
+      nach dieser Zeit noch nicht abgestimmt wurde, wird automatisch wieder freigegeben - sonst blockieren
+      versehentliche Mehrfach-Scans Zugänge dauerhaft, ohne dass je abgestimmt wird. 0 schaltet das ab.</p>
+
     <button class="btn primary big" type="submit">Speichern</button>
   </form>
 </section>

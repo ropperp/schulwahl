@@ -4,11 +4,12 @@ import random
 import re
 import secrets
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy import case, delete, func, select, text, update
 from sqlalchemy.orm import Session, selectinload
 
+from . import settings as app_settings
 from .models import Candidate, Code, Department, Election, Image, PendingBallot, Race, Token, Vote
 from .timeutil import fmt_local, utcnow
 
@@ -292,10 +293,13 @@ def claim_token(db: Session, token: Token) -> bool:
 
     Gibt True zurück, wenn der Token jetzt als ausgegeben gilt (wie bei `claim_code` - siehe dort für die
     Begründung der atomaren `rowcount`-Prüfung gegen den Konflikt zweier gleichzeitiger Scans); False nur, wenn
-    ein zweites Gerät gleichzeitig denselben, noch nicht ausgegebenen Token erwischt hat und hier zu spät kam."""
+    ein zweites Gerät gleichzeitig denselben, noch nicht ausgegebenen Token erwischt hat und hier zu spät kam.
+    Setzt `used_at` (Scan-Zeitpunkt, NICHT Stimmabgabe) für `release_stale_claims()`."""
     if token.used:
         return True
-    result = db.execute(update(Token).where(Token.id == token.id, Token.used.is_(False)).values(used=True))
+    result = db.execute(
+        update(Token).where(Token.id == token.id, Token.used.is_(False)).values(used=True, used_at=utcnow())
+    )
     db.commit()
     return result.rowcount == 1
 
@@ -381,8 +385,43 @@ def cast_ranked_vote(db: Session, raw_token: str, form) -> None:
         raise
 
 
+def claim_cutoff() -> datetime | None:
+    """Älteste noch gültige Scan-Zeit, oder None, wenn die automatische Freigabe deaktiviert ist
+    (`claim_timeout_minutes == 0`, siehe Einstellungen)."""
+    minutes = app_settings.get()["claim_timeout_minutes"]
+    return utcnow() - timedelta(minutes=minutes) if minutes > 0 else None
+
+
+def release_stale_claims(db: Session, election: Election) -> int:
+    """Gibt Codes/Tokens, die zwar 'ausgegeben' (claimed/used), aber seit `claim_timeout_minutes` nicht
+    abgestimmt wurden, automatisch wieder frei (Bugreport: ein paar versehentliche Mehrfach-Scans/-Vorschauen
+    sollen keine Zugänge dauerhaft blockieren, ohne dass je abgestimmt wird - ansonsten bräuchte man am Ende
+    mehr Codes/Zugänge als tatsächlich Personen abstimmen). Rein die Beamer-Anzeige-Markierung, NICHT die
+    echte Stimmsperre (`Code.used`/`Token.voted` bleiben unberührt) - betrifft also nie das Wahlgeheimnis.
+    Wird vor jedem Blick auf 'nächster/offener Code' und vor der Konflikt-Prüfung beim Einstieg aufgerufen;
+    0, wenn das Zeitlimit deaktiviert ist oder nichts freizugeben war."""
+    cutoff = claim_cutoff()
+    if cutoff is None:
+        return 0
+    if election.kind == "sga":
+        result = db.execute(
+            update(Token).where(Token.election_id == election.id, Token.used.is_(True), Token.voted.is_(False),
+                               Token.used_at.is_not(None), Token.used_at < cutoff)
+            .values(used=False, used_at=None)
+        )
+    else:
+        result = db.execute(
+            update(Code).where(Code.election_id == election.id, Code.claimed.is_(True), Code.used.is_(False),
+                               Code.claimed_at.is_not(None), Code.claimed_at < cutoff)
+            .values(claimed=False, claimed_at=None)
+        )
+    db.commit()
+    return result.rowcount
+
+
 def next_unclaimed_token(db: Session, election: Election) -> Token | None:
     """Für die Beamer-Anzeige: der nächste noch nicht ausgegebene Token (zustandslos, keine eigene Reihenfolge nötig)."""
+    release_stale_claims(db, election)
     return db.scalar(
         select(Token).where(Token.election_id == election.id, Token.used.is_(False)).order_by(Token.id).limit(1)
     )
@@ -390,6 +429,7 @@ def next_unclaimed_token(db: Session, election: Election) -> Token | None:
 
 def unclaimed_tokens(db: Session, election: Election) -> list[Token]:
     """Für die „Restliste“ am Beamer: alle noch nicht ausgegebenen Tokens zum Abtippen (Nachzügler ohne Scan)."""
+    release_stale_claims(db, election)
     return list(db.scalars(
         select(Token).where(Token.election_id == election.id, Token.used.is_(False)).order_by(Token.id)
     ))
@@ -397,6 +437,7 @@ def unclaimed_tokens(db: Session, election: Election) -> list[Token]:
 
 def token_participation(db: Session, election: Election) -> dict:
     """`used` = tatsächlich abgegebene Stimmen (Token.voted); `scanned` = ausgegebene Codes (für die Beamer-Anzeige)."""
+    release_stale_claims(db, election)
     total = db.scalar(select(func.count()).select_from(Token).where(Token.election_id == election.id)) or 0
     scanned = db.scalar(
         select(func.count()).select_from(Token).where(Token.election_id == election.id, Token.used.is_(True))
@@ -420,10 +461,12 @@ def claim_code(db: Session, code: Code) -> bool:
     `if code.claimed`-Prüfung im Aufrufer reicht also NICHT, um den zu spät gekommenen zu erkennen - erst die
     atomare UPDATE-Bedingung (`claimed.is_(False)`) lässt nur eines der beiden Code-Objekte durch (`rowcount == 1`);
     das andere bekommt hier `False` zurück und muss den Konflikt selbst behandeln (siehe `routes/vote.py`
-    `index_with_code`)."""
+    `index_with_code`). Setzt `claimed_at` (Scan-Zeitpunkt, NICHT Stimmabgabe) für `release_stale_claims()`."""
     if code.claimed:
         return True
-    result = db.execute(update(Code).where(Code.id == code.id, Code.claimed.is_(False)).values(claimed=True))
+    result = db.execute(
+        update(Code).where(Code.id == code.id, Code.claimed.is_(False)).values(claimed=True, claimed_at=utcnow())
+    )
     db.commit()
     return result.rowcount == 1
 
@@ -431,6 +474,7 @@ def claim_code(db: Session, code: Code) -> bool:
 def next_unclaimed_code(db: Session, election: Election) -> Code | None:
     """Für die Beamer-Anzeige (Live/Wahlbüro-Modus einer Standardwahl): der nächste noch nicht ausgegebene Code,
     über alle Abteilungen hinweg (die Codes sind ja schon vorab je Abteilung erzeugt worden)."""
+    release_stale_claims(db, election)
     return db.scalar(
         select(Code).where(Code.election_id == election.id, Code.claimed.is_(False)).order_by(Code.id).limit(1)
     )
@@ -438,6 +482,7 @@ def next_unclaimed_code(db: Session, election: Election) -> Code | None:
 
 def unclaimed_codes(db: Session, election: Election) -> list[Code]:
     """Für die „Restliste“ am Beamer: alle noch nicht ausgegebenen Codes zum Abtippen."""
+    release_stale_claims(db, election)
     return list(db.scalars(
         select(Code).where(Code.election_id == election.id, Code.claimed.is_(False)).order_by(Code.id)
     ))
@@ -446,6 +491,7 @@ def unclaimed_codes(db: Session, election: Election) -> list[Code]:
 def scanned_count(db: Session, election: Election) -> int:
     """Anzahl bereits ausgegebener (nicht zwingend schon abgestimmter) Codes - für die Beamer-Anzeige im
     Live/Wahlbüro-Modus einer Standardwahl, analog zu `token_participation()["scanned"]`."""
+    release_stale_claims(db, election)
     return db.scalar(
         select(func.count()).select_from(Code).where(Code.election_id == election.id, Code.claimed.is_(True))
     ) or 0

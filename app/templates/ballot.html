@@ -1,7 +1,11 @@
 {% extends "base.html" %}
 {% block title %}Stimmzettel{% endblock %}
 {% block mainclass %}narrow{% endblock %}
+{% block head %}<script src="/static/ack.js" defer></script>{% endblock %}
 {% block content %}
+{% if election.token_mode in ('live', 'desk') %}
+<section id="ack-root" data-ack-url="/vote/ack" data-ack-field="code" data-ack-value="{{ code }}" hidden></section>
+{% endif %}
 <div class="hero">
   <h1>Stimmzettel</h1>
   <p>{{ election.name }} · <span class="tag {{ department|dept_class }}">{{ department }}</span></p>

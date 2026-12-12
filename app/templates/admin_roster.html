@@ -7,8 +7,26 @@
   OHNE jede Verknüpfung zur anonymen Stimmabgabe. Dient nur dazu, vor Ort von Hand zu markieren, wer schon
   da war, damit niemand doppelt eingelassen wird.</p>
 
-<section class="card">
-  <h2>Importieren</h2>
+<details class="card">
+  <summary class="cardsummary">JSON-Struktur erzeugen (fotografierte Liste per KI umwandeln)</summary>
+  <p class="muted small">Wer statt einer fertigen Tabelle nur ein Foto einer Namensliste hat, kann es von einem
+    KI-Chat (z. B. Claude, ChatGPT) in das richtige JSON-Format umwandeln lassen: Foto dort hochladen und
+    folgenden Text dazuschreiben. Das Ergebnis dann unten bei „Importieren“ einfügen.</p>
+  <textarea readonly rows="10" class="selectall">Wandle die Personen auf diesem Foto in folgendes JSON-Format um und gib NUR das JSON aus, ohne Erklärung:
+
+{"people": [{"short": "KACM", "last_name": "Kaczanka", "first_name": "Maria", "title": "", "degree": "", "homeroom": "", "eligible_day": true, "eligible_evening": false}]}
+
+Pro Person:
+- short: Kürzel (z. B. aus den Anfangsbuchstaben von Nachname+Vorname), MUSS eindeutig sein
+- last_name, first_name: Pflicht
+- title: Diensttitel falls vorhanden, sonst ""
+- degree: akademischer Grad falls vorhanden, sonst ""
+- homeroom: Ordinariat/Klasse falls vorhanden, sonst ""
+- eligible_day, eligible_evening: true/false, falls auf dem Foto erkennbar, wer für Tag- bzw. Abendwahl berechtigt ist - sonst beide false</textarea>
+</details>
+
+<details class="card">
+  <summary class="cardsummary">Importieren</summary>
   <p class="muted small">JSON-Text einfügen (<code>{"people": [...]}</code>). Je Person sind <code>short</code>
     (Kürzel, eindeutig), <code>last_name</code> und <code>first_name</code> Pflicht; optional
     <code>title</code>, <code>degree</code>, <code>homeroom</code>, <code>eligible_day</code>,
@@ -21,15 +39,21 @@
       <button class="btn primary" type="submit">Importieren</button>
     </div>
   </form>
-</section>
+</details>
 
 <section class="card" id="roster-root" data-roster="{{ roster_json }}" data-csrf="{{ csrf(request) }}">
   <div class="row between">
     <h2>Liste ({{ people|length }})</h2>
-    <form method="post" action="/admin/roster/reset" data-confirm="Alle Häkchen zurücksetzen? (für eine neue Wahl mit derselben Liste)">
-      <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
-      <button class="btn small" type="submit">Häkchen zurücksetzen</button>
-    </form>
+    <div class="row gap wrap">
+      <form method="post" action="/admin/roster/reset" data-confirm="Alle Häkchen zurücksetzen? (für eine neue Wahl mit derselben Liste)">
+        <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
+        <button class="btn small" type="submit">Häkchen zurücksetzen</button>
+      </form>
+      <form method="post" action="/admin/roster/delete-all" data-confirm="Die GESAMTE Personenliste löschen? Das kann nicht rückgängig gemacht werden.">
+        <input type="hidden" name="csrf_token" value="{{ csrf(request) }}">
+        <button class="btn small danger" type="submit">Liste löschen</button>
+      </form>
+    </div>
   </div>
   {% if not people %}<p class="muted">Noch keine Personen importiert.</p>{% endif %}
   <div class="rostersearch">
@@ -39,4 +63,5 @@
   <p id="roster-error" class="muted small" hidden></p>
   <ul id="roster-list" class="rosterlist"></ul>
 </section>
+<div id="roster-toast" class="rostertoast" aria-live="polite"></div>
 {% endblock %}

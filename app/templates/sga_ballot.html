@@ -1,8 +1,9 @@
 {% extends "base.html" %}
 {% block title %}SGA-Stimmzettel{% endblock %}
 {% block mainclass %}narrow{% endblock %}
-{% block head %}<script src="/static/points.js" defer></script>{% endblock %}
+{% block head %}<script src="/static/ack.js" defer></script><script src="/static/points.js" defer></script>{% endblock %}
 {% block content %}
+<section id="ack-root" data-ack-url="/sga/ack" data-ack-field="token" data-ack-value="{{ token }}" hidden></section>
 <div class="hero"><h1>SGA-Punktewahl</h1><p>{{ election.name }}</p></div>
 <section class="card">
   {% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}

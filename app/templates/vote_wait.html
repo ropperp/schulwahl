@@ -1,8 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Bitte warten{% endblock %}
 {% block mainclass %}narrow{% endblock %}
-{% block head %}<script src="/static/vote_wait.js" defer></script>{% endblock %}
+{% block head %}<script src="/static/ack.js" defer></script><script src="/static/vote_wait.js" defer></script>{% endblock %}
 {% block content %}
+<section id="ack-root" data-ack-url="/vote/ack" data-ack-field="code" data-ack-value="{{ code }}" hidden></section>
 <section id="wait-root" class="card center" data-code="{{ code }}">
   <div class="bigicon">⏳</div>
   <h1>Bitte warten</h1>

@@ -6,7 +6,7 @@ schaltet den Haken um; die Routen (`routes/roster.py`) bleiben dünn.
 """
 import json
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from .models import RosterPerson
@@ -109,3 +109,13 @@ def reset_all_voted(db: Session) -> int:
         p.voted_at = None
     db.commit()
     return len(people)
+
+
+def delete_all_roster(db: Session) -> int:
+    """Löscht die GESAMTE Personenliste (nicht nur die Haken) - für einen anderen Anlass mit einer ganz
+    anderen Personengruppe, bei dem die bisherige Liste nicht mehr passt. Gibt die Anzahl der gelöschten
+    Personen zurück."""
+    count = len(db.scalars(select(RosterPerson.id)).all())
+    db.execute(delete(RosterPerson))
+    db.commit()
+    return count

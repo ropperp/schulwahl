@@ -25,8 +25,8 @@ from ..pdfs import codes_pdf, privacy_statement_pdf, qr_svg
 from ..security import admin_form, audit, client_ip, require_admin, require_staff, staff_form, token_limiter
 from ..services import (VoteError, cast_ranked_vote, claim_token, election_status, generate_tokens, lookup_token,
                         name_problem, next_unclaimed_code, next_unclaimed_token, parse_points, participation,
-                        points_multiset, scanned_count, token_ballot, token_ballot_open, token_participation,
-                        unclaimed_codes, unclaimed_tokens)
+                        points_multiset, release_stale_claims, scanned_count, token_ballot, token_ballot_open,
+                        token_participation, unclaimed_codes, unclaimed_tokens)
 from ..timeutil import utcnow, parse_local, input_local
 from ..web import flash, render
 from .common import get_election, go
@@ -53,7 +53,10 @@ def _check_rate(request: Request):
 def _enter_with_token(request: Request, db: Session, raw: str, *, prefill: str = "", autostart: bool = False,
                       resume: bool = False):
     """Gemeinsame Logik für den direkten QR-Link (`/t/{token}`) und die manuelle Eingabe (`/sga/enter`):
-    Token ausgeben (Beamer zeigt den nächsten), dann Wartezimmer oder Stimmzettel.
+    zeigt Wartezimmer oder Stimmzettel. Ausgegeben (`claim_token`, Beamer-Fortschritt) wird der Token dabei
+    bewusst NICHT mehr - das übernimmt erst `/sga/ack`, aufgerufen vom JavaScript der jeweils gerenderten
+    Seite sofort nach dem Laden (siehe dort und `routes/vote.py` `/vote/ack` für die identische Begründung:
+    ein reines GET lässt sich nicht von der stillen Link-Vorschau eines QR-Scanners unterscheiden).
 
     `autostart`: nur beim Scan-Link (`/t/{token}`) gesetzt. Hat in der Zeit zwischen Anzeige und Einlösen des
     QR-Codes schon jemand anderes denselben Code eingelöst (siehe `static/sga_scan.js` - der Scan-Loop läuft
@@ -92,16 +95,13 @@ def _enter_with_token(request: Request, db: Session, raw: str, *, prefill: str =
     status = election_status(election)
     if status == "ended":
         return _error(request, VoteError("Die Wahl ist beendet.", "closed"))
+    release_stale_claims(db, election)
+    db.refresh(tok)
     conflict = VoteError("Dieser Code wurde schon von jemand anderem eingescannt - bitte den nächsten Code scannen.",
                          "used")
     if tok.used and not resume and status != "planned":
-        if autostart or prefill:
-            return render(request, "sga_menu.html", 400, election=election, error=conflict.message, code="",
-                          autostart=True)
-        return _error(request, conflict)
-    if not claim_token(db, tok) and not resume and status != "planned":
-        # Derselbe Konflikt, aber erst durch die atomare UPDATE-Bedingung in claim_token() erkannt: beide
-        # Geräte haben den Token hier oben noch mit used=False geladen (siehe claim_token()-Docstring).
+        # Jemand anderes hat diesen Token schon fertig geladen (siehe /sga/ack) - echter Konflikt, nicht nur
+        # eine Vorschau (die ruft /sga/ack nie auf, siehe dort).
         if autostart or prefill:
             return render(request, "sga_menu.html", 400, election=election, error=conflict.message, code="",
                           autostart=True)
@@ -121,6 +121,25 @@ def token_entry(request: Request, token: str, resume: int = 0, db: Session = Dep
     `?resume=1` kennzeichnet die automatische Weiterleitung aus dem Wartezimmer (`static/sga_wait.js`),
     NICHT einen echten Scan - siehe `_enter_with_token`."""
     return _enter_with_token(request, db, token, autostart=True, resume=bool(resume))
+
+
+@router.post("/sga/ack")
+async def ack(request: Request, db: Session = Depends(get_db)):
+    """Markiert einen Token als 'ausgegeben' (Beamer-Fortschritt) - wie `/vote/ack` bei Standardwahlen, siehe
+    dort für die ausführliche Begründung (JavaScript-Bestätigung statt Claim beim bloßen GET, wegen stiller
+    Link-Vorschauen von QR-Scanner-Apps). Fire-and-forget: die echte Sperre ist `cast_ranked_vote()`."""
+    form = await request.form()
+    try:
+        tok = lookup_token(db, form.get("token"))
+    except VoteError:
+        return JSONResponse({"ok": False}, status_code=400, headers={"Cache-Control": "no-store"})
+    election = db.get(Election, tok.election_id)
+    if tok.voted or election_status(election) == "ended":
+        return JSONResponse({"ok": False}, status_code=400, headers={"Cache-Control": "no-store"})
+    release_stale_claims(db, election)
+    db.refresh(tok)
+    ok = claim_token(db, tok)
+    return JSONResponse({"ok": ok}, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/sga/wait-status")

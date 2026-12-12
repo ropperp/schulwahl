@@ -135,6 +135,39 @@ def test_roster_page_embeds_the_people_as_json_for_the_client_side_search(client
     assert 'src="/static/roster.js"' in r.text
 
 
+def test_delete_all_removes_every_person(client, db):
+    token = admin_login(client)
+    _import(client, token, [
+        {"short": "ABC", "last_name": "Bauer", "first_name": "Anna"},
+        {"short": "DEF", "last_name": "Diamant", "first_name": "David"},
+    ])
+    assert db.scalar(select(RosterPerson)) is not None
+    client.get("/admin/roster")  # vorherige Import-Meldung abholen, bevor wir die nächste prüfen
+
+    r = client.post("/admin/roster/delete-all", data={"csrf_token": token})
+    assert r.status_code == 303
+    db.expire_all()
+    assert db.scalars(select(RosterPerson)).all() == []
+
+    page = client.get("/admin/roster")
+    assert "gelöscht" in page.text
+
+
+def test_delete_all_is_a_no_op_on_an_empty_list(client, db):
+    token = admin_login(client)
+    r = client.post("/admin/roster/delete-all", data={"csrf_token": token})
+    assert r.status_code == 303
+    page = client.get("/admin/roster")
+    assert "0 Personen" in page.text
+
+
+def test_roster_page_shows_the_json_prompt_helper_and_delete_button(client, db):
+    admin_login(client)
+    r = client.get("/admin/roster")
+    assert "JSON-Struktur erzeugen" in r.text
+    assert "/admin/roster/delete-all" in r.text
+
+
 def test_roster_entry_point_is_on_the_elections_overview_menu(client, db):
     admin_login(client)
     r = client.get("/admin")

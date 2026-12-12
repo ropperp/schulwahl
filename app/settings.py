@@ -23,6 +23,10 @@ DEFAULT_COLOR_DARK = "#002f45"
 DEFAULT_COLOR_ACCENT = "#0088ad"
 DEFAULT_COLOR_TEXT = "#ffffff"  # Schrift auf Buttons/Kopf-/Fußzeile - weiß passt zu den Vorgabefarben oben
 
+# Nach so vielen Minuten ohne Stimmabgabe gibt ein "ausgegebener" (claimed/used), aber nie abgestimmter Code/
+# Token sich automatisch wieder frei (siehe services.release_stale_claims) - 0 schaltet das ab.
+DEFAULT_CLAIM_TIMEOUT_MINUTES = 10
+
 # Vorgabe-Footer (bisheriger, fest eingetragener HTL1-Inhalt) - als Standardwert, nicht mehr fix im Template.
 DEFAULT_FOOTER = {
     "description": "Plattform für die Schulsprecher- und Abteilungssprecherwahl der HTL 1 Lastenstraße. Wahl, "
@@ -117,6 +121,16 @@ def _protocol_spacing(rows: dict, key: str) -> float:
     return n if 0 <= n <= 30 else DEFAULT_SPACING[key]
 
 
+def _claim_timeout_minutes(rows: dict) -> int:
+    """Liest `claim_timeout_minutes` (0..180, 0 = deaktiviert); Vorgabewert, wenn nichts/Ungültiges hinterlegt ist."""
+    raw = rows.get("claim_timeout_minutes", "")
+    try:
+        n = int(raw)
+    except ValueError:
+        return DEFAULT_CLAIM_TIMEOUT_MINUTES
+    return n if 0 <= n <= 180 else DEFAULT_CLAIM_TIMEOUT_MINUTES
+
+
 def get() -> dict:
     """Aktuelle Einstellungen (Schulname, Logo, QR-Adresse, Design, Footer, Protokoll); für 5 Sekunden zwischengespeichert."""
     global _cache, _loaded_at
@@ -136,7 +150,8 @@ def get() -> dict:
                             for k, default in DEFAULT_FOOTER.items()},
                   "protocol_location": rows.get("protocol_location", "")[:100],
                   "protocol_fonts": {k: _protocol_font(rows, k) for k in DEFAULT_FONT_SIZES},
-                  "protocol_spacing": {k: _protocol_spacing(rows, k) for k in DEFAULT_SPACING}}
+                  "protocol_spacing": {k: _protocol_spacing(rows, k) for k in DEFAULT_SPACING},
+                  "claim_timeout_minutes": _claim_timeout_minutes(rows)}
         _loaded_at = time.monotonic()
     return _cache
 
@@ -203,7 +218,8 @@ def save(db: Session, school_name: str, logo: tuple[bytes, str] | None = None, r
          public_url: str | None = None, protocol_logo: tuple[bytes, str] | None = None,
          remove_protocol_logo: bool = False, protocol_location: str | None = None,
          protocol_fonts: dict[str, float] | None = None, protocol_spacing: dict[str, float] | None = None,
-         colors: dict[str, str] | None = None, footer: dict[str, str] | None = None) -> None:
+         colors: dict[str, str] | None = None, footer: dict[str, str] | None = None,
+         claim_timeout_minutes: int | None = None) -> None:
     """Speichert Schulname, optional Logo(s), QR-Adresse, Design-Farben, Footer und Protokoll-Einstellungen;
 
     committet (auch andere offene Änderungen derselben Sitzung).
@@ -212,6 +228,8 @@ def save(db: Session, school_name: str, logo: tuple[bytes, str] | None = None, r
     _set(db, "school_name", school_name)
     if public_url is not None:
         _set(db, "public_url", public_url)
+    if claim_timeout_minutes is not None:
+        _set(db, "claim_timeout_minutes", str(claim_timeout_minutes))
     if protocol_location is not None:
         _set(db, "protocol_location", protocol_location)
     if protocol_fonts:

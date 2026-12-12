@@ -124,7 +124,10 @@ def test_envelope_code_link_only_prefills_as_before(client, db, election):
     assert db.scalar(select(Code).where(Code.code == code)).claimed is False
 
 
-def test_desk_code_link_claims_and_opens_ballot_when_running(client, db):
+def test_desk_code_link_opens_ballot_without_claiming_until_the_page_acks(client, db):
+    """Das GET allein darf den Code NICHT verbrauchen (siehe `/vote/ack`-Begründung in `routes/vote.py`) - erst
+    die vom JavaScript der geladenen Seite gefeuerte Bestätigung (hier von Hand nachgebildet) markiert ihn als
+    ausgegeben. Eine reine Link-Vorschau (GET ohne Ack) darf also niemanden mehr fälschlich aussperren."""
     e, dept, race = _running_desk_election(db)
     code = generate_codes(db, e, dept, 1) and db.scalar(select(Code).where(Code.election_id == e.id)).code
     r = client.get(f"/c/{code}")
@@ -132,7 +135,12 @@ def test_desk_code_link_claims_and_opens_ballot_when_running(client, db):
     assert 'name="race_' in r.text
     db.expire_all()
     c = db.scalar(select(Code).where(Code.code == code))
-    assert c.claimed is True and c.used is False
+    assert c.claimed is False and c.used is False
+
+    r = client.post("/vote/ack", data={"code": code})
+    assert r.status_code == 200 and r.json() == {"ok": True}
+    db.expire_all()
+    assert db.scalar(select(Code).where(Code.code == code)).claimed is True
 
 
 def test_desk_code_link_shows_wait_room_with_start_time_when_planned(client, db):
@@ -157,7 +165,12 @@ def test_desk_code_link_shows_wait_room_with_start_time_when_planned(client, db)
     assert r.status_code == 200 and "Bitte warten" in r.text
     assert fmt_local(start) in r.text
     db.expire_all()
-    assert db.scalar(select(Code).where(Code.code == code)).claimed is True  # trotzdem schon "ausgegeben"
+    assert db.scalar(select(Code).where(Code.code == code)).claimed is False  # erst nach /vote/ack
+
+    r = client.post("/vote/ack", data={"code": code})
+    assert r.status_code == 200 and r.json() == {"ok": True}
+    db.expire_all()
+    assert db.scalar(select(Code).where(Code.code == code)).claimed is True
 
     r = client.get(f"/vote/wait-status?code={code}")
     assert r.status_code == 200 and r.json()["status"] == "planned"
@@ -175,17 +188,36 @@ def test_wait_status_rejects_unknown_code(client):
 
 def test_second_scan_of_the_same_claimed_code_is_rejected_immediately(client, db):
     """Zwei Geräte erwischen denselben, noch vom Beamer angezeigten QR-Code, bevor dieser auf den nächsten
-    Code wechselt - analog zur SGA-Punktewahl (siehe test_sga.py), nur mit `Code.claimed` statt `Token.used`."""
+    Code wechselt - analog zur SGA-Punktewahl (siehe test_sga.py), nur mit `Code.claimed` statt `Token.used`.
+    Das erste Gerät muss dafür schon so weit gekommen sein, dass seine Seite den Ack gefeuert hat (siehe
+    `/vote/ack`) - ein reines zweites GET ohne vorherigen Ack wäre nur eine harmlose Vorschau, kein Konflikt
+    (siehe `test_a_preview_fetch_without_ack_does_not_block_a_later_real_open`)."""
     e, dept, race = _running_desk_election(db)
     generate_codes(db, e, dept, 1)
     code = db.scalar(select(Code).where(Code.election_id == e.id)).code
 
     r1 = client.get(f"/c/{code}")
     assert r1.status_code == 200 and 'name="race_' in r1.text
+    client.post("/vote/ack", data={"code": code})
 
     r2 = client.get(f"/c/{code}")
     assert r2.status_code == 400
     assert "schon von jemand anderem eingescannt" in r2.text
+
+
+def test_a_preview_fetch_without_ack_does_not_block_a_later_real_open(client, db):
+    """Regression (echter Bugreport): eine QR-Scanner-App lädt den Link im Hintergrund vor (Link-Vorschau),
+    ohne JavaScript auszuführen - ruft also `/vote/ack` nie auf. Das reine GET darf den Code deshalb nicht
+    verbrauchen; die tatsächliche Person muss ihn danach noch ganz normal öffnen können."""
+    e, dept, race = _running_desk_election(db)
+    generate_codes(db, e, dept, 1)
+    code = db.scalar(select(Code).where(Code.election_id == e.id)).code
+
+    preview = client.get(f"/c/{code}")  # die stille Vorschau der Scanner-App
+    assert preview.status_code == 200
+
+    real = client.get(f"/c/{code}")  # das tatsächliche Öffnen durch die Person
+    assert real.status_code == 200 and 'name="race_' in real.text
 
 
 def test_resume_bypasses_the_already_claimed_check(client, db):
@@ -193,8 +225,64 @@ def test_resume_bypasses_the_already_claimed_check(client, db):
     generate_codes(db, e, dept, 1)
     code = db.scalar(select(Code).where(Code.election_id == e.id)).code
     client.get(f"/c/{code}")
+    client.post("/vote/ack", data={"code": code})
     r = client.get(f"/c/{code}?resume=1")
     assert r.status_code == 200 and 'name="race_' in r.text
+
+
+def test_ack_rejects_an_unknown_code(client):
+    r = client.post("/vote/ack", data={"code": "ZZZZZZ"})
+    assert r.status_code == 400 and r.json() == {"ok": False}
+
+
+def test_a_stale_claim_is_automatically_released_after_the_timeout(client, db):
+    """Bugreport: ein paar Lehrkräfte haben sich beim Scannen vertan und nie abgestimmt - ihr eingescannter,
+    aber nie verwendeter Code blockierte dauerhaft einen Zugang, obwohl genug Codes für alle da waren. Nach
+    `claim_timeout_minutes` (Vorgabe 10) gibt sich ein solcher Code automatisch wieder frei."""
+    e, dept, race = _running_desk_election(db)
+    generate_codes(db, e, dept, 1)
+    code = db.scalar(select(Code).where(Code.election_id == e.id)).code
+    client.get(f"/c/{code}")
+    client.post("/vote/ack", data={"code": code})
+    db.expire_all()
+    c = db.scalar(select(Code).where(Code.code == code))
+    assert c.claimed is True
+    c.claimed_at = utcnow() - timedelta(minutes=11)
+    db.commit()
+
+    r = client.get(f"/c/{code}")  # neuer Scan nach Ablauf der Frist - kein "schon eingescannt"-Konflikt mehr
+    assert r.status_code == 200 and 'name="race_' in r.text
+    db.expire_all()
+    assert db.scalar(select(Code).where(Code.code == code)).claimed is False
+
+
+def test_claim_timeout_disabled_keeps_a_stale_claim_blocked(client, db):
+    """`claim_timeout_minutes == 0` schaltet die automatische Freigabe ab - auch ein sehr altes `claimed` bleibt
+    dann ein echter Konflikt."""
+    from app import settings as app_settings
+    app_settings.save(db, app_settings.get()["school_name"], claim_timeout_minutes=0)
+    e, dept, race = _running_desk_election(db)
+    generate_codes(db, e, dept, 1)
+    code = db.scalar(select(Code).where(Code.election_id == e.id)).code
+    client.get(f"/c/{code}")
+    client.post("/vote/ack", data={"code": code})
+    db.expire_all()
+    c = db.scalar(select(Code).where(Code.code == code))
+    c.claimed_at = utcnow() - timedelta(days=1)
+    db.commit()
+
+    r = client.get(f"/c/{code}")
+    assert r.status_code == 400 and "schon von jemand anderem eingescannt" in r.text
+
+
+def test_ack_is_a_no_op_for_envelope_mode_codes(client, db, election):
+    """Kuvert-Codes haben keinen Beamer, der auf `claimed` reagiert - `/vote/ack` darf sie trotzdem nicht
+    verbrauchen (sonst könnte das reine Laden der Stimmzettel-Seite unbeabsichtigt etwas markieren)."""
+    code = make_codes(db, election, 0, 1)[0]
+    r = client.post("/vote/ack", data={"code": code})
+    assert r.status_code == 400 and r.json() == {"ok": False}
+    db.expire_all()
+    assert db.scalar(select(Code).where(Code.code == code)).claimed is False
 
 
 def test_concurrent_first_scan_of_the_same_code_only_claims_it_once(db):
@@ -228,7 +316,7 @@ def test_desk_code_can_still_vote_after_claim(client, db):
     e, dept, race = _running_desk_election(db)
     generate_codes(db, e, dept, 1)
     code = db.scalar(select(Code).where(Code.election_id == e.id)).code
-    client.get(f"/c/{code}")  # claim
+    client.get(f"/c/{code}")
     cand_id = race.candidates[0].id
     r = client.post("/vote/submit", data={"code": code, f"race_{race.id}": str(cand_id)})
     assert r.status_code == 200 and "Danke" in r.text

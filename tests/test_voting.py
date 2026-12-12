@@ -6,7 +6,7 @@ from app.models import Code, Vote
 from app.services import flush_ballots
 from app.timeutil import utcnow
 from datetime import timedelta
-from tests.conftest import ballot_choices, make_codes, vote_count
+from tests.conftest import ballot_choices, make_codes, make_tokens, vote_count
 
 
 def test_voting_flow_and_counts(client, db, election):
@@ -58,6 +58,25 @@ def test_missing_choice_does_not_consume_code(client, db, election):
     assert r.status_code == 400 and "Auswahl" in r.text
     assert vote_count(db) == 0
     assert db.scalar(select(Code.used).where(Code.code == code)) is False
+
+
+def test_entering_an_sga_token_on_the_start_page_redirects_to_the_token_ballot(client, db, sga_election):
+    """Vereinheitlichte Code-Eingabe: die normale Eingabe auf der Startseite (`/vote/start`) erkennt einen
+    SGA-Zugangs-Token (keinen normalen Code) und leitet zur passenden Punktewahl weiter - man muss dafür nicht
+    mehr den eigenen `/sga/{election_id}`-Einstieg kennen (Bugreport: Lehrkräfte sollten denselben
+    sechsstelligen Code wie Schüler/innen einfach auf der Startseite eingeben können)."""
+    tok = make_tokens(db, sga_election, 1)[0]
+    r = client.post("/vote/start", data={"code": tok})
+    assert r.status_code == 303 and r.headers["location"] == f"/t/{tok}"
+
+    r = client.get(r.headers["location"])
+    assert r.status_code == 200 and "SGA-Punktewahl" in r.text
+
+
+def test_entering_an_unknown_code_still_shows_the_normal_error(client, db, election):
+    """Weder Code noch Token bekannt - weiterhin die normale Fehlermeldung, keine Weiterleitung."""
+    r = client.post("/vote/start", data={"code": "ZZZZZZ"})
+    assert r.status_code == 400 and "ungültig" in r.text
 
 
 def test_candidate_of_other_department_is_rejected(client, db, election):
